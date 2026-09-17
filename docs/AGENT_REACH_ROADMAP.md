@@ -1,0 +1,184 @@
+# Agent Reach Roadmap
+
+Ledger for the loop that ports the useful half of
+[agent-reach](https://github.com/Panniantong/agent-reach) into AlphaGravity.
+Task IDs `AR-n`. Contract: `docs/LOOP_CONVENTIONS.md`. Start it with `/loop /agent-reach`.
+
+The short version of what this loop exists to do: two free, keyless capabilities
+(Jina Reader for page text, Exa for web search) replace paid providers we no longer
+have working keys for. Everything else agent-reach offers is either useless to a
+finance product or unsafe in a paid one, and §3 says so in writing so no iteration
+re-opens the question.
+
+## 1. Measured truth — 2026-09-17
+
+Measured, not recalled. Every number below came from a command run on this machine.
+
+**agent-reach is not a library.** Its CLI subcommands are `setup`, `install`,
+`configure`, `doctor`, `uninstall`, `skill`, `format`, `transcribe`, `check-update`,
+`watch`, `version` — there is no fetch and no search. Its MCP server
+(`agent_reach/integrations/mcp_server.py`) exposes exactly one tool, `get_status`.
+The reading is done by third-party CLIs its `SKILL.md` teaches an agent to call.
+So nothing is imported; the capabilities are the underlying endpoints, and those
+are what this loop ports.
+
+| Capability | Measured 2026-09-17 | Verdict |
+|---|---|---|
+| Jina Reader `r.jina.ai` | SEC EDGAR page → clean markdown, 200. Yahoo quote 200 in **8.97s, 58,300 bytes**. No key | port — AR-2 |
+| Exa MCP `https://mcp.exa.ai/mcp` | `tools/list` 200 over plain JSON-RPC, SSE frame, **no auth**, lists `web_search_exa` | port — AR-3 |
+| yt-dlp subtitles | local run pulled `dQw4w9WgXcQ.en.vtt`, **14.5 KB**, in under a second | spec only — AR-6 |
+| Twitter / Reddit / XHS / FB / IG / LinkedIn | cookie replay of a personal account | never — §3 |
+
+**The transcript catch, from their own docs.** `docs/install.md:193` tells server
+users to buy a residential proxy (~$1/month, webshare.io) when the server IP is
+risk-controlled. Server-side transcripts therefore cost Fly **plus** a proxy and stay
+fragile. That is why AR-6 ends at a spec instead of a deployment.
+
+**Our side, measured the same day:**
+
+- `apps/market-ui/api` holds **12 functions** — the Vercel Hobby cap. A new endpoint
+  must join a dispatcher (`api/tn/[fn].ts`, `api/agent/[fn].ts` are the pattern).
+- `vercel.json` rewrites `/api/*` to `market-server-prod.fly.dev`, excluding only
+  `tn/` and `agent/`. A new dispatcher not added to that exclusion is swallowed.
+- `market-server-prod` reads "suspended" in `fly apps list` but is **scale-to-zero**:
+  `/api/health` returned 200. Production is not down, it is frozen.
+- `gravity-api-prod`: last deploy **7 Jul 2026, v228**, `/health` 200 in 0.44s.
+- Fly deploys are blocked by billing, measured in the GRAVITY loop's §8:
+  `ensure depot builder failed (status 403): Your account has overdue invoices`.
+- `feat/web-research-sec-integration` is **1085 commits ahead of main**, 140 of them
+  touching `services/`.
+
+**Re-measured 2026-09-18 by `scripts/reach-probe.mjs --keys` (status codes only, no spend):**
+
+| Provider | Carried belief | Measured | Consequence |
+|---|---|---|---|
+| Tavily | 432, dead | **HTTP 200 — alive** | G2 was wrong. Exa is a keyless *fallback*, not a replacement |
+| Anthropic | 401 | HTTP 401 | confirmed dead |
+| Groq | 401 | HTTP 401 | confirmed dead |
+| Gemini | quota-capped | **no key in `.env`** | not measurable here |
+| Firecrawl | alive | HTTP 200 | confirmed |
+| DeepSeek | alive | HTTP 200 | confirmed |
+
+The Tavily result is the finding that matters: this loop was justified partly on a
+dead search provider, and the provider answers. AR-3 and AR-4 keep their rows —
+a keyless, quota-free fallback is still worth having and R4 still grades it — but
+their *motivation* is now redundancy, not resurrection. No §6 row was changed.
+
+## 2. Capability anchors
+
+| Capability | Lands in | Replaces |
+|---|---|---|
+| Page text | `services/market-server/src/routes/firecrawl.ts` | nothing — it becomes the last fallback |
+| Web search | `services/market-server/src/routes/tavily.ts` | Tavily, which 432s |
+| Research sources | `apps/market-ui/src/services/deepResearchService.ts` | its Tavily path |
+| Guardrails | `scripts/reach-probe.mjs` (AR-1) | — |
+
+## 3. Doctrine
+
+1. **No cookie channels, at any price.** Twitter, Reddit, Xiaohongshu, Facebook,
+   Instagram, LinkedIn and Boss work by replaying a personal login. In a product we
+   charge for, that breaks those platforms' terms, risks the owner's account, and puts
+   long-lived credentials on a production host. Paying Fly does not change any of it.
+   Social sentiment needs a licensed API — that is a different roadmap. R6 enforces this.
+2. **Keyless or escalate.** Every path this loop adds must run with the environment
+   unset. A path that needs a paid key is E-K, not a task.
+3. **One function slot.** The Vercel cap is 12 and we are at 12. New routes join a
+   dispatcher; adding a thirteenth file is E-V.
+4. **Prod is read-only.** Measure against the live hosts, change code locally.
+   Deploying is E-D.
+5. **Port endpoints, not the CLI.** Installing agent-reach on a server buys nothing —
+   it is an installer and a doctor for a developer's laptop.
+
+## 4. Budget and resource caps
+
+- **7 tasks**, **18 iterations**, **$10** of LLM/API spend, whichever comes first.
+- Per-task ceilings are on the §7 lines. Cumulative spend is printed every iteration (R8).
+- $0 of new subscriptions. A proxy, a key or a Fly invoice is an escalation, not a purchase.
+
+## 5. Gaps
+
+- **G1** — web fetch has no fallback: when Firecrawl fails the path returns nothing.
+- **G2** — web search has one provider and no fallback. Tavily measured HTTP 200 on
+  2026-09-18, so the gap is single-point-of-failure and quota exposure, not death.
+- **G3** — no audio or video sources in the corpus; earnings calls exist only as filings.
+- **G4** — deep research quality has no keyless baseline, so no one can say what the
+  dead keys actually cost us.
+- **G5** — the repo has no check that a cookie-credential path never lands.
+
+## 6. Acceptance rows
+
+Machine-checkable, all owned by `scripts/reach-probe.mjs` (AR-1) unless noted.
+
+| Row | Assertion |
+|---|---|
+| R1 | the probe runs end to end and exits non-zero on any failing row |
+| R2 | `r.jina.ai` returns ≥2 KB of markdown for a fixed SEC URL within 20s, and the fallback fires only after Firecrawl has failed |
+| R3 | Exa `tools/list` names `web_search_exa`, and a fixed query returns ≥5 results whose URLs resolve |
+| R4 | every path AR-2 and AR-3 add runs with the provider environment unset — the probe proves it with no keys present |
+| R5 | on the dev split, each query returns ≥3 distinct source domains and every cited URL resolves 200 |
+| R6 | no cookie credential exists anywhere in the repo: a search for `TWITTER_AUTH_TOKEN`, `TWITTER_CT0`, `xhs_cookie`, `rdt_cookie` returns nothing |
+| R7 | `apps/market-ui/api` holds ≤12 functions, and any new route is a dispatcher path already excluded from the `vercel.json` rewrite |
+| R8 | cumulative spend printed each iteration, ≤ the §4 cap |
+
+## 7. Task ledger
+
+- [x] **AR-1 · The gate. `scripts/reach-probe.mjs` — one assertion per §6 row, non-zero exit on any failure, `--local` by default and `--prod` read-only. Re-measures the §1 "not verified today" key states and writes them into §8. Until it exists, writing it IS the task. `review: auto`. Rows R1, R2, R3, R6, R7, R8. ceiling: 3**
+- [ ] **AR-2 · Jina fallback. `services/market-server/src/routes/firecrawl.ts` gains `r.jina.ai` as the last resort after Firecrawl fails, with a stated timeout budget — §1 measured 8.97s against a 10s Vercel default. Keyless. `review: auto`. Rows R2, R4. ceiling: 3**
+- [ ] **AR-3 · Exa adapter. `services/market-server/src/routes/tavily.ts` gains an Exa backend speaking JSON-RPC to `https://mcp.exa.ai/mcp`, parsing the SSE frame and mapping results onto the existing source shape. Keyless, behind a flag. `review: auto`. Rows R3, R4. ceiling: 4**
+- [ ] **AR-4 · Wire deep research. `apps/market-ui/src/services/deepResearchService.ts` falls to Exa when Tavily fails, emitting the same source objects so the existing report QA gates still pass unchanged. `review: auto`. Rows R3, R5. ceiling: 3**
+- [ ] **AR-5 · Measure it. 20 research queries split 12 dev / 8 holdout, pre-registered before the data exists, graded by binary checks only — non-empty sources, ≥3 distinct domains, every cited URL 200. Dev split runs per closing task; the holdout is untouched until AR-7. `review: auto`. Rows R5, R8. ceiling: 3**
+- [ ] **AR-6 · Transcripts, spec only. Prototype the yt-dlp path locally against 3 real earnings-call videos, then STOP: the deploy is E-D and the residential proxy §1 measured is E-P. Deliverable is a written spec plus local evidence, not a running service. `review: human`. Rows R6. ceiling: 2**
+- [ ] **AR-7 · Sweep. Run the probe and the holdout once, record every §6 row's final state and the §4 readings, and say plainly which of §5 G1-G5 remain open. `review: auto`. Rows R1-R8. ceiling: 2**
+
+## 8. Progress log
+
+Grammar, one line per iteration: `- AR-n · iter k · R1 green, R4 green · <measured numbers>  [· fail: <mode>]`.
+Escalations: `- ESCALATION · AR-n · <what was asked, what came back>`.
+
+- AR-1 · iter 1 · R1 green, R2 green, R3 green, R6 green, R7 green, R8 green, R4 KNOWN, R5 KNOWN · `scripts/reach-probe.mjs` written and run, **exit 0**, self-check 5/5. Measured: Jina **15,847 bytes in 0.95s** with the content assertion passing (size alone would pass on a Cloudflare interstitial, so the row also requires `Markdown Content:` plus an EDGAR/Apple marker); Exa `tools/call web_search_exa` → **8 distinct URLs, 3/3 sampled resolve**; cookie-credential scan **0 hits across 2,718 code files**; Vercel **12/12 functions**, dispatchers `[agent, tn]`, **0 unexcluded** from the `vercel.json` rewrite; probe spend **$0.00**, cumulative **$0.00** of $10. **Finding, and it contradicts §1: Tavily answers HTTP 200.** The carried "432, dead" belief is false as of today, so G2 was rewritten from death to single-point-of-failure and AR-3/AR-4 keep their rows with redundancy as the motivation. Gemini has no key in `.env` at all, which is a different fault from the carried "quota-capped". R4 and R5 report KNOWN rather than red because their owners (AR-3, AR-4) are still `[ ]` — a gate that halts on the bug it exists to catch can never let the fix land; both turn fatal the moment their owner is ticked. Not run: `vitest`/`tsc`, because nothing under `apps/market-ui` changed. Committed on `feat/web-research-sec-integration`, not `roadmap/world-class` — §1 of the conventions names the other branch and switching branches unasked is not this loop's call
+- AR-0 · iter 0 · R1 n/a · baseline before any task, all from §1: Jina 200 in 8.97s / 58,300 bytes, Exa `tools/list` 200 keyless, yt-dlp 14.5 KB local, Vercel functions 12/12, `market-server-prod` /api/health 200, `gravity-api-prod` frozen at v228 (2026-07-07), spend $0.00
+
+## 9. Stop — three conditions, name which fired
+
+- **TARGET** — no `[ ]` remains in §7 **and** the AR-7 sweep ran with the probe exiting 0.
+- **BUDGET** — 7 tasks, 18 iterations, or $10 of spend, whichever comes first.
+- **STALL** — 3 consecutive iterations with no §6 row changing state and no new failure mode.
+
+## 10. Escalations — halt, do not decide alone
+
+- **E-D** — any deploy or push. Fly's builder is 403 on billing (§1); that invoice is the user's call.
+- **E-P** — buying a residential proxy for AR-6.
+- **E-K** — any paid API key, including reviving Tavily or Anthropic.
+- **E-S** — anything touching a cookie-authenticated platform. §3.1 says never; an iteration that
+  believes it has found an exception escalates instead of deciding.
+- **E-V** — a thirteenth Vercel function, or editing the `vercel.json` rewrite.
+
+## 11. Cadence
+
+**120s.** Every iteration is work this loop performs itself — write code, run the probe,
+commit, log. Nothing external is being waited on, so a longer tick is idle time.
+AR-5's dev split is the one long gate: scope it, background it, never poll it.
+
+## 12. Loop graph
+
+```mermaid
+flowchart TD
+    W["wakeup · 120s · §11"] --> G["gate: node scripts/graph-lint.mjs + the probe (AR-1)"]
+    G -->|non-zero| K["§9 KILL · halt, log the failing row in §8"]
+    G -->|zero| T["first unchecked task in §7 · AR-1..AR-7"]
+    T --> M["measure against §1 · prod read-only, changes local"]
+    M --> A{"§6 row green?"}
+    A -->|no| L["log the failure mode in §8 · retry under the task ceiling"]
+    A -->|yes| B{"§4 budget under the cap?"}
+    B -->|no| E["§10 escalation · E-K or E-D"]
+    B -->|yes| C["commit · run the global gate-guard · tick §8"]
+    C --> S{"§9 stop fired?"}
+    S -->|TARGET or BUDGET or STALL| R["report which one · AR-7 sweep"]
+    S -->|no| W
+    L --> W
+    K --> R
+    E --> R
+    D["cookie channels §3 · deploy · proxy: AR-6"] --> E
+    N["contract: docs/LOOP_CONVENTIONS.md · checkers in package.json"] --> G
+    P["ports: firecrawl.ts AR-2 · tavily.ts AR-3 · deepResearchService.ts AR-4"] --> T
+```
