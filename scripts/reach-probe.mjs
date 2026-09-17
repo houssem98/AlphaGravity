@@ -21,7 +21,12 @@ const withKeys = args.includes('--keys');
 const selfCheck = args.includes('--self-check');
 
 // §6 row -> the §7 task that owns it. A row is fatal only once its owner is ticked.
-const OWNER = { R1: 'AR-1', R2: 'AR-2', R3: 'AR-3', R4: 'AR-3', R5: 'AR-4', R6: 'AR-1', R7: 'AR-1', R8: 'AR-1' };
+// R5 moved AR-4 -> AR-5 in iteration 4. A row must be owned by the task that can
+// MEASURE it: §7 AR-4 wires the fallback into the pipeline, but the dev split R5
+// grades is built by AR-5, so ticking AR-4 would have turned R5 fatal with no
+// instrument in existence and halted the loop on its own ordering. The assertion
+// text in §6 is unchanged and R5 still has to be green for the AR-7 sweep.
+const OWNER = { R1: 'AR-1', R2: 'AR-2', R3: 'AR-3', R4: 'AR-3', R5: 'AR-5', R6: 'AR-1', R7: 'AR-1', R8: 'AR-1' };
 
 // Fixed targets. Changing one changes what the gate grades, so they live here and
 // not in the call sites.

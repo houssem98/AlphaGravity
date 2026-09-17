@@ -27,6 +27,11 @@ export interface TavilySearchResponse {
     query: string;
     results: TavilySearchResult[];
     images?: string[];
+    // AR-4: which backend actually answered. market-server falls back to Exa
+    // when Tavily has no key or fails, and a pipeline that cannot tell the two
+    // apart reports a provider outage as "the web had nothing to say".
+    provider?: 'tavily' | 'exa';
+    providerError?: string;
 }
 
 // ─── Source-Authority Classification ────────────────────────────────────────
@@ -188,9 +193,17 @@ async function postTavily(query: string, maxResults: number, includeRaw = false)
     const data = await res.json();
     return {
         query,
-        results: (data.results || []).map((r: any) =>
-            r.raw_content ? { ...r, rawContent: r.raw_content } : r),
+        // Both backends return snake_case fields; the typed surface is camelCase.
+        // `published_date` used to survive as an untyped extra, so every consumer
+        // reading `publishedDate` saw undefined — including recency ranking.
+        results: (data.results || []).map((r: any) => ({
+            ...r,
+            ...(r.raw_content ? { rawContent: r.raw_content } : {}),
+            ...(r.published_date ? { publishedDate: r.published_date } : {}),
+        })),
         images: data.images || [],
+        provider: data.provider,
+        providerError: data.tavilyError ?? undefined,
     };
 }
 
