@@ -34,6 +34,49 @@ function meterViewer(req: AuthRequest, res: Response): boolean {
 const FIRECRAWL_BASE = process.env.FIRECRAWL_BASE_URL || 'https://api.firecrawl.dev';
 const TTL_MS = 5 * 60 * 1000;
 
+// AR-2 · Jina Reader is the last resort under /scrape, and it needs no key.
+//
+// Before this, a Firecrawl outage or a missing key returned 503 and the caller
+// got nothing. `r.jina.ai/<url>` returns the same page as markdown for free —
+// measured 2026-09-17 against SEC EDGAR (15,847 bytes in 0.95s) and a Yahoo
+// quote page (58,300 bytes in 8.97s). The slow case is why this has its own
+// timeout: 8.97s sits close to a 10s serverless default.
+//
+// Every response now names the provider that served it. A fallback that hides
+// which backend answered turns a credential fault into a data fault, which is
+// exactly what docs/LOOP_CONVENTIONS.md §3 forbids.
+const JINA_BASE = process.env.JINA_BASE_URL || 'https://r.jina.ai';
+const JINA_TIMEOUT_MS = 20_000;
+
+interface ScrapeResult {
+    markdown: string;
+    html?: string;
+    metadata: Record<string, any>;
+    links: string[];
+    raw: any;
+    provider: 'firecrawl' | 'jina';
+}
+
+/** Keyless page text. Throws on a non-2xx or an empty body so callers can report why. */
+async function jinaScrape(url: string): Promise<ScrapeResult> {
+    const upstream = await fetch(`${JINA_BASE}/${url}`, {
+        headers: { Accept: 'text/plain' },
+        signal: AbortSignal.timeout(JINA_TIMEOUT_MS),
+    });
+    if (!upstream.ok) throw new Error(`Jina ${upstream.status}`);
+    const markdown = await upstream.text();
+    if (!markdown.trim()) throw new Error('Jina returned an empty body');
+    // Jina prefixes `Title:` and `URL Source:` lines before the content.
+    const title = markdown.match(/^Title:\s*(.+)$/m)?.[1]?.trim();
+    return {
+        markdown,
+        metadata: { title, sourceURL: url, provider: 'jina' },
+        links: [],
+        raw: { markdown },
+        provider: 'jina',
+    };
+}
+
 interface CacheEntry { data: any; timestamp: number; }
 const scrapeCache = new Map<string, CacheEntry>();
 
@@ -59,7 +102,6 @@ function setCached(key: string, data: any) {
 // Returns { markdown, html?, metadata, links?, raw }
 router.post('/scrape', async (req: AuthRequest, res: Response) => {
     const apiKey = process.env.FIRECRAWL_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'FIRECRAWL_API_KEY not configured' });
     if (!meterViewer(req, res)) return;
 
     const { url, formats, onlyMainContent } = req.body ?? {};
@@ -76,38 +118,58 @@ router.post('/scrape', async (req: AuthRequest, res: Response) => {
     const cached = getCached(cacheKey);
     if (cached) return res.json({ ...cached, cached: true });
 
-    try {
-        const body = {
-            url,
-            formats: Array.isArray(formats) && formats.length > 0 ? formats : ['markdown', 'links'],
-            onlyMainContent: onlyMainContent ?? true,
-        };
-        const upstream = await fetch(`${FIRECRAWL_BASE}/v1/scrape`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify(body),
-        });
-        if (!upstream.ok) {
+    // Why Firecrawl went unused, kept so the fallback response can say so.
+    let firecrawlFailure: string | null = apiKey ? null : 'FIRECRAWL_API_KEY not configured';
+
+    if (apiKey) {
+        try {
+            const body = {
+                url,
+                formats: Array.isArray(formats) && formats.length > 0 ? formats : ['markdown', 'links'],
+                onlyMainContent: onlyMainContent ?? true,
+            };
+            const upstream = await fetch(`${FIRECRAWL_BASE}/v1/scrape`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${apiKey}`,
+                },
+                body: JSON.stringify(body),
+            });
+            if (upstream.ok) {
+                const json = await upstream.json();
+                const data = json?.data ?? {};
+                const result: ScrapeResult = {
+                    markdown: data.markdown ?? '',
+                    html: data.html,
+                    metadata: data.metadata ?? {},
+                    links: data.links ?? [],
+                    raw: data,
+                    provider: 'firecrawl',
+                };
+                setCached(cacheKey, result);
+                return res.json({ ...result, cached: false });
+            }
             const text = await upstream.text();
-            return res.status(upstream.status).json({ error: `Firecrawl ${upstream.status}`, detail: text.slice(0, 500) });
+            firecrawlFailure = `Firecrawl ${upstream.status}: ${text.slice(0, 200)}`;
+        } catch (err: any) {
+            firecrawlFailure = err?.message || 'Firecrawl scrape failed';
         }
-        const json = await upstream.json();
-        const data = json?.data ?? {};
-        const result = {
-            markdown: data.markdown ?? '',
-            html: data.html,
-            metadata: data.metadata ?? {},
-            links: data.links ?? [],
-            raw: data,
-        };
+        console.warn('Firecrawl scrape failed, falling back to Jina:', firecrawlFailure);
+    }
+
+    try {
+        const result = await jinaScrape(url);
         setCached(cacheKey, result);
-        res.json({ ...result, cached: false });
+        res.json({ ...result, cached: false, firecrawlError: firecrawlFailure });
     } catch (err: any) {
-        console.error('Firecrawl scrape error:', err);
-        res.status(500).json({ error: err?.message || 'Firecrawl scrape failed' });
+        // Both backends are down: report both reasons rather than the last one.
+        console.error('Jina fallback failed:', err);
+        res.status(502).json({
+            error: 'both scrape backends failed',
+            firecrawl: firecrawlFailure,
+            jina: err?.message || 'Jina scrape failed',
+        });
     }
 });
 

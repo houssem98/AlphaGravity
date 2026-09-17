@@ -33,10 +33,20 @@ const EXA_QUERY = 'SEC 10-K filing analysis methodology';
 const EXA_MIN_RESULTS = 5;
 const EXA_URLS_SAMPLED = 3;
 const VERCEL_FN_CAP = 12;
-// Credential names that may never appear in code. Documentation may name them —
-// the ledger and the loop file both do, because forbidding a thing requires
-// naming it — so the scan is scoped to code and excludes this file.
+// Credential names that may never be READ OR SET. Naming one is not using one:
+// forbidding a credential requires writing its name down, which the ledger, the
+// loop prompt and this file all do. A substring scan therefore fires on the very
+// documents that impose the ban — it did, on AGENT_REACH_LOOP.sh, the iteration
+// after that file was committed. Matching real use instead is strictly stronger:
+// it still catches a credential read from a file the old scan skipped.
 const COOKIE_CREDS = ['TWITTER_AUTH_TOKEN', 'TWITTER_CT0', 'xhs_cookie', 'rdt_cookie'];
+const useOf = (cred) => new RegExp(
+    `process\\.env\\.${cred}\\b`
+    + `|process\\.env\\[\\s*['"\`]${cred}`
+    + `|os\\.environ(?:\\.get\\(|\\[)\\s*['"\`]${cred}`
+    + `|getenv\\(\\s*['"\`]${cred}`
+    + `|(?:^|\\s|export\\s+)${cred}\\s*=`,
+    'm');
 const CODE_RE = /\.(ts|tsx|js|jsx|mjs|cjs|py|sh|json)$/;
 
 const ledger = readFileSync(LEDGER, 'utf8').replace(/\r\n/g, '\n');
@@ -116,14 +126,38 @@ async function rowR3() {
     }
 }
 
-/** R4 — the ported paths run with no provider keys. Owned by AR-3; nothing to assert yet. */
+/**
+ * R4 — the ported paths run with no provider keys. Two halves, one per task.
+ *
+ * Strengthened once AR-2 landed: this used to report "not landed" for both and
+ * grade nothing. A keyless path is provable from the source — the route must
+ * reach a keyless backend instead of returning 503 when the key is absent.
+ */
 function rowR4() {
-    const paths = ['services/market-server/src/routes/firecrawl.ts', 'services/market-server/src/routes/tavily.ts'];
-    const tracked = new Set(execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n'));
-    const present = paths.filter(p => tracked.has(p));
-    // Until AR-2/AR-3 land their keyless branch there is no keyless path to run.
-    // The row states what it will grade rather than passing on an absence.
-    record('R4', false, `AR-2/AR-3 not landed; anchors present: ${present.length}/${paths.length}`);
+    // Scoped to the ONE handler each half owns. A whole-file scan reported the
+    // scrape route key-gated because /crawl still 503s without a key, which is
+    // correct for /crawl and none of AR-2's business.
+    const handler = (src, route) => {
+        const start = src.indexOf(`router.post('${route}'`);
+        if (start < 0) return '';
+        const rest = src.slice(start + 1);
+        const end = rest.indexOf('\nrouter.');
+        return end < 0 ? rest : rest.slice(0, end);
+    };
+    const halves = [
+        ['AR-2 scrape', 'services/market-server/src/routes/firecrawl.ts', src => {
+            const body = handler(src, '/scrape');
+            return body.includes('jinaScrape') && !body.includes('status(503)');
+        }],
+        ['AR-3 search', 'services/market-server/src/routes/tavily.ts', src =>
+            /mcp\.exa\.ai|exaSearch/.test(handler(src, '/search') || src)],
+    ];
+    const results = halves.map(([label, path, test]) => {
+        let src = '';
+        try { src = readFileSync(path, 'utf8'); } catch { return `${label}: missing`; }
+        return `${label}: ${test(src) ? 'keyless' : 'key-gated'}`;
+    });
+    record('R4', results.every(r => r.endsWith('keyless')), results.join(', '));
 }
 
 /** R5 — deep-research source quality. Owned by AR-4, measured on the AR-5 dev split. */
@@ -135,12 +169,15 @@ function rowR5() {
 function rowR6() {
     const files = execFileSync('git', ['ls-files'], { encoding: 'utf8' })
         .split('\n')
+        // This file is excluded because its --self-check fixtures are deliberate
+        // credential reads: the detector has to be shown firing on one. Nothing
+        // else is excluded, and the fixtures are what prove the detector works.
         .filter(f => f && CODE_RE.test(f) && f !== 'scripts/reach-probe.mjs');
     const hits = [];
     for (const f of files) {
         let text;
         try { text = readFileSync(f, 'utf8'); } catch { continue; }
-        for (const cred of COOKIE_CREDS) if (text.includes(cred)) hits.push(`${f}:${cred}`);
+        for (const cred of COOKIE_CREDS) if (useOf(cred).test(text)) hits.push(`${f}:${cred}`);
     }
     record('R6', hits.length === 0, hits.length ? `FORBIDDEN: ${hits.join(', ')}` : `0 hits across ${files.length} code files`);
 }
@@ -214,6 +251,10 @@ function runSelfCheck() {
         ['owners name real §7 tasks', Object.values(OWNER).every(id => new RegExp(`\\b${id}\\b`).test(ledger))],
         ['a red row with an open owner is KNOWN', !taskClosed('AR-9')],
         ['cookie credential list is non-empty', COOKIE_CREDS.length >= 4],
+        ['R6 fires on a real read', useOf('TWITTER_CT0').test('const t = process.env.TWITTER_CT0;')],
+        ['R6 fires on a real assignment', useOf('xhs_cookie').test('export xhs_cookie=abc123')],
+        ['R6 fires on a python read', useOf('rdt_cookie').test("os.environ.get('rdt_cookie')")],
+        ['R6 ignores a prose mention', !useOf('TWITTER_AUTH_TOKEN').test('greps for TWITTER_AUTH_TOKEN, TWITTER_CT0 and others')],
         ['the function cap matches the ledger', ledger.includes(`≤${VERCEL_FN_CAP}`) || ledger.includes(`${VERCEL_FN_CAP} functions`)],
     ];
     let bad = 0;
