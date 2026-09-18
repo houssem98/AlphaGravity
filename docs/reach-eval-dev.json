@@ -1,9 +1,9 @@
 {
   "split": "dev",
   "queriesHash": "4854fc42d0231700",
-  "ranAt": "2026-09-18T00:05:03.546Z",
-  "elapsedMs": 109358,
-  "passed": 7,
+  "ranAt": "2026-09-18T00:12:54.326Z",
+  "elapsedMs": 67674,
+  "passed": 9,
   "total": 12,
   "rows": [
     {
@@ -16,11 +16,11 @@
     },
     {
       "query": "NVIDIA data center revenue fiscal 2026",
-      "results": 0,
-      "domains": 0,
-      "resolved": 0,
-      "sampled": 0,
-      "pass": false
+      "results": 8,
+      "domains": 5,
+      "resolved": 3,
+      "sampled": 3,
+      "pass": true
     },
     {
       "query": "Apple 10-K risk factors supply chain concentration",
@@ -32,10 +32,10 @@
     },
     {
       "query": "Microsoft Azure capacity constraints guidance",
-      "results": 0,
-      "domains": 0,
-      "resolved": 0,
-      "sampled": 0,
+      "results": 8,
+      "domains": 2,
+      "resolved": 3,
+      "sampled": 3,
       "pass": false
     },
     {
@@ -64,11 +64,11 @@
     },
     {
       "query": "US CPI shelter component disinflation 2026",
-      "results": 0,
-      "domains": 0,
-      "resolved": 0,
-      "sampled": 0,
-      "pass": false
+      "results": 8,
+      "domains": 5,
+      "resolved": 3,
+      "sampled": 3,
+      "pass": true
     },
     {
       "query": "semiconductor export controls China impact revenue",

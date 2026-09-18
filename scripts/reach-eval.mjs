@@ -61,6 +61,12 @@ async function resolves(url) {
     } catch { return false; }
 }
 
+// Returns the records AND what the endpoint actually said. v1 and v2 both threw
+// the evidence away: an empty result was recorded as `results: 0` with no trace
+// of the payload, so three runs of "3 of 12 came back empty" could not say WHY.
+// A measurement that cannot explain its own failures is not finished.
+let lastDiagnostic = null;
+
 async function exa(query, n = 8) {
     const res = await fetch(EXA_MCP, {
         method: 'POST',
@@ -71,12 +77,23 @@ async function exa(query, n = 8) {
         }),
         signal: AbortSignal.timeout(45_000),
     });
-    if (!res.ok) throw new Error(`Exa ${res.status}`);
-    const frame = (await res.text()).split('\n').find(l => l.startsWith('data:'));
-    if (!frame) throw new Error('no SSE data frame');
+    const raw = await res.text();
+    if (!res.ok) throw new Error(`Exa ${res.status}: ${raw.slice(0, 120)}`);
+    const frame = raw.split('\n').find(l => l.startsWith('data:'));
+    if (!frame) throw new Error(`no SSE data frame (status ${res.status}, ${raw.length}b: ${raw.slice(0, 120)})`);
     const payload = JSON.parse(frame.slice(5).trim());
     if (payload.error) throw new Error(payload.error.message ?? 'rpc error');
-    return parseRecords((payload.result?.content ?? []).map(b => b.text).join('\n'));
+    const text = (payload.result?.content ?? []).map(b => b.text).join('\n');
+    const records = parseRecords(text);
+    if (records.length === 0) {
+        lastDiagnostic = {
+            status: res.status,
+            isError: payload.result?.isError ?? null,
+            textLen: text.length,
+            text: text.slice(0, 300).replace(/\n/g, ' '),
+        };
+    }
+    return records;
 }
 
 /** The pre-registered verdict. Pure, so --self-check can exercise it offline. */
@@ -115,7 +132,9 @@ async function run() {
             const sample = records.slice(0, spec.checks.urls_sampled_per_query);
             for (const r of sample) if (await resolves(r.url)) resolved += 1;
             const v = verdict(records, resolved, spec.checks);
-            rows.push({ query, ...v });
+            rows.push({ query, ...v, ...(records.length === 0 && lastDiagnostic ? { diagnostic: lastDiagnostic } : {}) });
+            if (records.length === 0 && lastDiagnostic) console.log(`        why: ${JSON.stringify(lastDiagnostic)}`);
+            lastDiagnostic = null;
             console.log(`  ${v.pass ? 'pass' : 'FAIL'}  ${String(v.results).padStart(2)} results  ${v.domains} domains  ${v.resolved}/${v.sampled} resolve  ${query}`);
         } catch (err) {
             rows.push({ query, results: 0, domains: 0, resolved: 0, sampled: 0, pass: false, error: err.message });
