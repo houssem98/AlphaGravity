@@ -1,0 +1,154 @@
+# Report Editor Roadmap
+
+Ledger for the loop that turns a finished Deep Research report into a Gamma-style
+editable document: every paragraph editable by hand or by AI, add any block, make a
+chart or a diagram from what is already there, and download the result as a PDF.
+Task IDs `RE-n`. Contract: `docs/LOOP_CONVENTIONS.md`. Start it with `/loop /report-editor`.
+
+## 1. Measured truth — 2026-09-18
+
+**The report is one markdown string, and everything downstream reads it.**
+`ResearchReport` (`apps/market-ui/src/services/deepResearchService.ts:421`) carries
+`markdown: string`. The on-screen report, the section layouts, the citation checks
+and the PDF are all derived from that string. So an editor that edits the markdown
+gets the PDF, the checks and the citations for free.
+
+- **No editing exists.** `apps/market-ui/src/components/research/ResearchReport.tsx`
+  is 1,179 lines with zero edit handlers (`contentEditable`, `onEdit`, `setMarkdown`,
+  `editing`: 0 matches).
+- **The PDF download** opens from `ResearchReport.tsx:1175` into
+  `apps/market-ui/src/components/research/PdfPreview.tsx`, which calls
+  `generatePdfBlob(report)` (line 24). Pass it an edited report and it exports the edit.
+- **Reports persist** in the Supabase table `research_reports`: `SearchPage.tsx`
+  writes it, `HistoryPage.tsx`, `DashboardPage.tsx` and `ReportViewerPage.tsx` read it.
+- **Guards to reuse, not rebuild:** `apps/market-ui/src/services/exhibitExtract.ts`
+  exports `parseMarkdownTables` (74), `extractExhibits` (122) and
+  `exhibitValueViolations` (180), which already check that chart values appear
+  verbatim in the text. `ExhibitChart.tsx` draws a bar chart from a markdown table as
+  inline SVG with no dependency.
+- **Dependencies:** `react-markdown ^10.1.0` and `remark-gfm ^4.0.1`. No rich-text
+  editor, no diagram library, no HTML sanitizer.
+- **AI path:** every model call goes through market-server `/api/llm/chat`
+  (`deepResearchService.ts:1044`), which is authenticated and metered. **Only DeepSeek
+  answers today** (Anthropic 401, Groq 401, Gemini key empty — measured 2026-09-18).
+- **What the earlier Gamma loop shipped** (`GAMMA_LOOP_TASK.md`, `GAMMA_PROGRESS.md`):
+  the *automatic* half — a 7-layout whitelist per section, SVG exhibit charts, three
+  themes, an exemplar bank. It also **measured the automatic layout pass as a
+  regression and reverted it** (G1d). This roadmap is the other half: the user edits,
+  and AI helps only when asked.
+
+## 2. Anchors
+
+| Piece | Lands in |
+|---|---|
+| Block model (split + join) | new pure module beside `sectionLayout.ts` |
+| Edit mode | `ResearchReport.tsx`, toggled next to the PDF button |
+| AI actions | existing `/api/llm/chat`, one call per action |
+| Charts | `exhibitExtract.ts` guard + `ExhibitChart.tsx` renderer |
+| Save | `research_reports` |
+| Gate | the probe, written by RE-1 |
+
+## 3. Doctrine
+
+1. **Markdown stays the source of truth.** The editor is a view over
+   `report.markdown`, not a new document format. That is what keeps the PDF, the
+   citation checks and the saved history in sync with what the user sees.
+2. **AI never invents a number or a citation.** A rewrite keeps exactly the citation
+   markers it was given. A chart uses only numbers already in its section, checked by
+   `exhibitValueViolations`. A research product that fabricates in its editor has lost
+   the only thing it sells.
+3. **AI picks from a list, never writes markup.** Diagrams are a fixed set of block
+   types the model fills with data (carried over from the Gamma loop). The model never
+   emits HTML, CSS or SVG — that is both a design rule and an injection rule.
+4. **No new dependency in v1.** Block cards with a textarea and `react-markdown` give
+   the Gamma feel; a rich-text engine (`tiptap`, `lexical`) or `mermaid` is E-DEP.
+5. **Nothing restyles itself.** The automatic layout pass measured worse and was
+   reverted, so the editor changes only what the user or a user-triggered AI action
+   changes.
+
+## 4. Budget and resource caps
+
+- **8 tasks**, **24 iterations**, **$5** of LLM spend (DeepSeek), whichever comes first.
+- Every iteration that calls a model prints its spend and the running total.
+
+## 5. Gaps
+
+- **G1** — a finished report cannot be edited at all.
+- **G2** — no AI action on a single paragraph (rewrite, shorten, expand, custom ask).
+- **G3** — charts appear only when the report already contains a table; nothing turns
+  a paragraph's numbers into a chart.
+- **G4** — no diagrams (timeline, comparison, process, key figures).
+- **G5** — edits cannot be saved or undone.
+- **G6** — out of scope: multi-user editing, AI images, slide/PPT export.
+
+## 6. Acceptance rows
+
+All owned by the probe RE-1 writes, unless noted.
+
+| Row | Assertion |
+|---|---|
+| R1 | the probe runs end to end and exits non-zero on any failing row |
+| R2 | split-then-join returns every archived report's markdown byte-identical when nothing is edited |
+| R3 | text changed in the editor appears in the downloaded PDF, read back with `pdfjs-dist` |
+| R4 | an AI rewrite that drops, adds or renumbers a citation marker is rejected; an accepted one keeps the exact same markers |
+| R5 | every value in an AI chart appears verbatim in its source section; a chart with an invented value is rejected |
+| R6 | an AI diagram is valid against the fixed block schema or rejected, and renders both on screen and in the PDF |
+| R7 | no new npm dependency beyond the approved list, `apps/market-ui/api` ≤12 functions, no new API route |
+| R8 | full `market-ui` vitest suite green, `tsc -p tsconfig.app.json` clean, LLM spend printed and ≤ the §4 cap |
+
+## 7. Task ledger
+
+- [ ] **RE-1 · The gate. Write the probe — one assertion per §6 row, non-zero exit on any failure, rows owned by an open task report KNOWN (the `reach-probe` pattern). Until it exists, writing it IS the task. `review: auto`. Rows R1, R7, R8. ceiling: 3**
+- [ ] **RE-2 · Block model. Pure functions that split `report.markdown` into blocks (heading, paragraph, list, table, quote, diagram) and join them back. Unedited, the join must be byte-identical to the input across the archived reports. `review: auto`. Rows R2, R8. ceiling: 3**
+- [ ] **RE-3 · Edit mode. An Edit toggle beside the PDF button. Each block becomes a card with a hover toolbar: edit in place, delete, move up/down, add a block below. Undo and redo. The PDF preview receives the edited report. `review: auto`. Rows R3, R7, R8. ceiling: 4**
+- [ ] **RE-4 · AI on a paragraph. Rewrite, Shorten, Expand, Simplify, and a free-text "Ask AI" on any block, one `/api/llm/chat` call each, shown as a before/after the user accepts or rejects. The citation guard rejects any result whose markers differ from the input's. `review: auto`. Rows R4, R8. ceiling: 4**
+- [ ] **RE-5 · AI chart. "Chart this" on a section asks the model for a markdown table built only from that section's numbers; `exhibitValueViolations` rejects any value not found verbatim; `ExhibitChart.tsx` draws it. A section with fewer than two numbers refuses instead of guessing. `review: auto`. Rows R5, R8. ceiling: 3**
+- [ ] **RE-6 · AI diagram. A fixed set — timeline, comparison, process steps, key figures — that the model fills as JSON, validated against a schema, stored in the markdown as a fenced `diagram` block, and drawn by our own components on screen and in the PDF. `review: auto`. Rows R6, R3, R8. ceiling: 4**
+- [ ] **RE-7 · Save and version. Save writes the edited report back to `research_reports` without losing the original. If that needs a new column or table, the SQL is shown and applied only on approval (E-DDL). `review: human`. Rows R3, R8. ceiling: 3**
+- [ ] **RE-8 · Sweep. Run the probe and the full suite once, record every §6 row's final state and the §4 readings, and say plainly which of §5 G1–G5 remain open. `review: auto`. Rows R1–R8. ceiling: 2**
+
+## 8. Progress log
+
+Grammar, one line per iteration: `- RE-n · iter k · R1 green, R4 red · <measured numbers>  [· fail: <mode>]`.
+`iter k` counts iterations **of that task**. Escalations: `- ESCALATION · RE-n · <what was asked, what came back>`.
+
+- RE-0 · iter 0 · R1 n/a · baseline from §1: 0 edit handlers in 1,179 lines, PDF built from `report.markdown`, guards present in `exhibitExtract.ts`, only DeepSeek live, Vercel functions 12/12, LLM spend $0.00
+
+## 9. Stop — three conditions, name which fired
+
+- **TARGET** — no `[ ]` remains in §7 **and** the RE-8 sweep ran with the probe exiting 0.
+- **BUDGET** — 8 tasks, 24 iterations, or $5 of LLM spend, whichever comes first.
+- **STALL** — 3 consecutive iterations with no §6 row changing state and no new failure mode.
+
+## 10. Escalations — halt, do not decide alone
+
+- **E-DEP** — any new npm dependency: a rich-text editor, `mermaid`, a sanitizer.
+- **E-DDL** — any change to `research_reports` or a new table on the shared Supabase project.
+- **E-V** — a thirteenth Vercel function, a new API route, or any edit to `vercel.json`.
+- **E-D** — any deploy beyond `vercel --prod` on `market-ui`, and any `git push`.
+- **E-K** — any paid model key; spend past the §4 cap.
+
+## 11. Cadence
+
+**120s.** Every iteration is work this loop performs itself.
+
+## 12. Loop graph
+
+```mermaid
+flowchart TD
+    W["wakeup · 120s · §11"] --> G["gate: node scripts/graph-lint.mjs + governance.mjs + the probe (RE-1)"]
+    G -->|non-zero| K["§9 KILL · halt, log the failing row in §8"]
+    G -->|zero| T["first unchecked task in §7 · RE-1..RE-8"]
+    T --> A{"does the change keep markdown the source of truth? §3"}
+    A -->|no| L["redesign · log the failure mode in §8"]
+    A -->|yes| B{"AI output passes its guard? citations R4 · chart values R5 · diagram schema R6"}
+    B -->|no| L
+    B -->|yes| C["commit · run the global gate-guard · tick §8"]
+    C --> S{"§9 stop fired?"}
+    S -->|TARGET or BUDGET or STALL| R["report which one · RE-8 sweep"]
+    S -->|no| W
+    L --> W
+    K --> R
+    D["new dependency · schema change · deploy: §10"] --> R
+    N["reads: deepResearchService.ts · ResearchReport.tsx · PdfPreview.tsx · exhibitExtract.ts · ExhibitChart.tsx"] --> T
+```
