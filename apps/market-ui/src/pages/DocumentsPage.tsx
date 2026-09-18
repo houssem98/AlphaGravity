@@ -335,7 +335,8 @@ export default function DocumentsPage() {
                             <X className="w-4 h-4 text-[#A7B0C8]" />
                         </button>
                     </div>
-                    <div className="flex-1 overflow-auto">
+                    {/* The viewer scrolls its sidebar and its pages separately. */}
+                    <div className="flex-1 overflow-hidden">
                         <PdfViewer data={viewing.data} />
                     </div>
                 </div>

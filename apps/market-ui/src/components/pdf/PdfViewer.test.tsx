@@ -12,24 +12,12 @@ import { describe, it, expect, beforeAll, afterEach } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
-import PdfViewer, { type LoadDocument, type PdfDocLike } from './PdfViewer';
+import { join } from 'node:path';
+import PdfViewer, { type LoadDocument } from './PdfViewer';
 import { layoutTextItems, multiply } from './pdfTextLayout';
+import { nodeLoader } from './__fixtures__/nodeLoader';
 
 const FIXTURE = new Uint8Array(readFileSync(join(__dirname, '__fixtures__/probe.pdf')));
-const PDFJS_DIR = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
-
-const nodeLoader: LoadDocument = async (data) => {
-    const pdfjs: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(join(PDFJS_DIR, 'legacy/build/pdf.worker.mjs')).href;
-    return pdfjs.getDocument({
-        data,
-        disableFontFace: true,
-        standardFontDataUrl: pathToFileURL(join(PDFJS_DIR, 'standard_fonts/')).href,
-    }).promise as Promise<PdfDocLike>;
-};
 
 let root: Root | null = null;
 let host: HTMLDivElement;
