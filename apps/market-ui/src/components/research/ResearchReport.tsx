@@ -11,7 +11,7 @@ import {
     Sparkles, TrendingUp, TrendingDown, Minus,
     Clock, Database, Calendar, Shield,
     Brain, HelpCircle, Headphones, FileText, X,
-    Table2,
+    Table2, Pencil, Undo2, Redo2,
 } from 'lucide-react';
 import {
     buildDCFWorkbook,
@@ -22,7 +22,9 @@ import {
 import { exportReportToPptx } from '../../services/presentationExport';
 import type { ResearchReport as ReportType, Citation, TemplateKey } from '../../services/deepResearchService';
 import PdfPreview from './PdfPreview';
+import BlockEditor from './BlockEditor';
 import { ExhibitStrip } from './ExhibitChart';
+import { startHistory, recordEdit, undoEdit, redoEdit } from '../../services/reportBlocks';
 import { extractExhibits, exhibitValueViolations } from '../../services/exhibitExtract';
 
 interface Props {
@@ -238,7 +240,18 @@ function CitationTag({ id, citation }: { id: string; citation?: Citation }) {
 }
 
 /* ─────────────────── Main component ─────────────────── */
-export default function ResearchReport({ report, instant, onClose }: Props) {
+export default function ResearchReport({ report: original, instant, onClose }: Props) {
+    /* RE-3 — the report shown is the source report carrying its edited markdown.
+       Everything below (PDF, deck, copy, exhibits, contents) reads this one. */
+    const [history, setHistory] = useState(() => startHistory(original.markdown));
+    const [origin, setOrigin] = useState(original.markdown);
+    if (origin !== original.markdown) {
+        setOrigin(original.markdown);
+        setHistory(startHistory(original.markdown));
+    }
+    const [editMode, setEditMode] = useState(false);
+    const report = useMemo(() => ({ ...original, markdown: history.present }), [original, history.present]);
+
     const [revealedChars, setRevealedChars] = useState(instant ? report.markdown.length : 0);
     const [isFullyRevealed, setIsFullyRevealed] = useState(instant === true);
     const [copied, setCopied] = useState(false);
@@ -883,6 +896,26 @@ export default function ResearchReport({ report, instant, onClose }: Props) {
                         )}
                     </div>
 
+                    {/* Edit mode (RE-3) */}
+                    <button
+                        onClick={e => { e.stopPropagation(); if (!editMode) skipAnimation(); setEditMode(!editMode); }}
+                        aria-pressed={editMode}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] transition-colors hover:bg-white/[0.06]"
+                        style={{ color: editMode ? '#3D7FF6' : '#6D7A94', background: editMode ? 'rgba(61,127,246,0.1)' : undefined }}>
+                        <Pencil className="w-3.5 h-3.5" />
+                        Edit
+                    </button>
+                    {editMode && [
+                        { label: 'Undo', Icon: Undo2, can: history.past.length > 0, fn: () => setHistory(undoEdit) },
+                        { label: 'Redo', Icon: Redo2, can: history.future.length > 0, fn: () => setHistory(redoEdit) },
+                    ].map(({ label, Icon, can, fn }) => (
+                        <button key={label} aria-label={label} title={label} disabled={!can} onClick={fn}
+                            className="w-8 h-8 flex items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06] disabled:opacity-30 disabled:hover:bg-transparent"
+                            style={{ color: '#6D7A94' }}>
+                            <Icon className="w-3.5 h-3.5" />
+                        </button>
+                    ))}
+
                     {/* Share & Export dropdown */}
                     <div className="relative">
                         <button
@@ -1089,9 +1122,21 @@ export default function ResearchReport({ report, instant, onClose }: Props) {
 
                     {/* ─── Markdown body ─── */}
                     <div>
-                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
-                            {displayedMarkdown}
-                        </ReactMarkdown>
+                        {editMode ? (
+                            <BlockEditor
+                                markdown={report.markdown}
+                                onChange={md => setHistory(h => recordEdit(h, md))}
+                                render={md => (
+                                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
+                                        {process(md)}
+                                    </ReactMarkdown>
+                                )}
+                            />
+                        ) : (
+                            <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
+                                {displayedMarkdown}
+                            </ReactMarkdown>
+                        )}
 
                         {/* Blinking cursor during stream */}
                         {!isFullyRevealed && (

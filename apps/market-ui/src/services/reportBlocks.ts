@@ -83,3 +83,72 @@ export function splitBlocks(markdown: string): Block[] {
 export function joinBlocks(blocks: Block[]): string {
     return blocks.map(b => b.text + b.sep).join('');
 }
+
+// ─── Edits: markdown in, markdown out; `i` indexes splitBlocks(md) ──────────
+
+const eolOf = (md: string) => (md.includes('\r\n') ? '\r\n' : '\n');
+// A separator that only ends a line glues two blocks into one once they become
+// neighbours (a paragraph after a list turns into a list item), so any separator
+// an edit touches must hold a blank line.
+const withBreak = (sep: string, eol: string) => ((sep.match(/\n/g)?.length ?? 0) >= 2 ? sep : eol + eol);
+
+export function replaceBlock(md: string, i: number, text: string): string {
+    const eol = eolOf(md);
+    // A textarea hands back LF only; keep the document's own line endings.
+    const clean = text.replace(/\r\n/g, '\n').replace(/\n+$/, '').replace(/\n/g, eol);
+    if (!clean.trim()) return deleteBlock(md, i);
+    const blocks = splitBlocks(md);
+    blocks[i] = { ...blocks[i], text: clean };
+    return joinBlocks(blocks);
+}
+
+export function deleteBlock(md: string, i: number): string {
+    const blocks = splitBlocks(md);
+    const [gone] = blocks.splice(i, 1);
+    if (i > 0 && i === blocks.length) blocks[i - 1] = { ...blocks[i - 1], sep: gone.sep };
+    else if (i > 0) blocks[i - 1] = { ...blocks[i - 1], sep: withBreak(blocks[i - 1].sep, eolOf(md)) };
+    return joinBlocks(blocks);
+}
+
+export function moveBlock(md: string, i: number, dir: -1 | 1): string {
+    const blocks = splitBlocks(md);
+    const j = i + dir;
+    if (j < 0 || j >= blocks.length || blocks[j].type === 'blank') return md;
+    const eol = eolOf(md);
+    // Separators stay in place (the last one is the document's ending); contents swap.
+    const [a, b] = [blocks[i], blocks[j]];
+    blocks[i] = { type: b.type, text: b.text, sep: a.sep };
+    blocks[j] = { type: a.type, text: a.text, sep: b.sep };
+    const lo = Math.min(i, j);
+    for (const k of [lo - 1, lo, lo + 1]) {
+        if (k >= 0 && k < blocks.length - 1) blocks[k] = { ...blocks[k], sep: withBreak(blocks[k].sep, eol) };
+    }
+    return joinBlocks(blocks);
+}
+
+export function insertBlockAfter(md: string, i: number, text: string): string {
+    const blocks = splitBlocks(md);
+    const eol = eolOf(md);
+    const prev = blocks[i];
+    const last = i === blocks.length - 1;
+    blocks.splice(i + 1, 0, { type: 'paragraph', text, sep: last ? prev.sep : withBreak(prev.sep, eol) });
+    blocks[i] = { ...prev, sep: withBreak(prev.sep, eol) };
+    return joinBlocks(blocks);
+}
+
+// ─── Undo / redo over whole markdown snapshots ──────────────────────────────
+
+export interface History { past: string[]; present: string; future: string[] }
+
+const HISTORY_CAP = 100;
+
+export const startHistory = (md: string): History => ({ past: [], present: md, future: [] });
+
+export const recordEdit = (h: History, md: string): History =>
+    md === h.present ? h : { past: [...h.past, h.present].slice(-HISTORY_CAP), present: md, future: [] };
+
+export const undoEdit = (h: History): History =>
+    h.past.length === 0 ? h : { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] };
+
+export const redoEdit = (h: History): History =>
+    h.future.length === 0 ? h : { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) };
