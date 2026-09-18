@@ -1,0 +1,147 @@
+# PDF Annotation Roadmap
+
+Ledger for the loop that brings Xournal++'s one finance-relevant feature — select
+text in a PDF, highlight it, attach a note — into AlphaGravity. Task IDs `PA-n`.
+Contract: `docs/LOOP_CONVENTIONS.md`. Start it with `/loop /pdf-annotation`.
+
+Scope is **uploaded PDFs only**. Filings and annotated-PDF export are named gaps in
+§5, not tasks, and §3 says why.
+
+## 1. Measured truth — 2026-09-18
+
+Measured on this machine, not recalled.
+
+**Xournal++ gives ideas, not code.** It is C++ on GTK3 (15.4k stars), a desktop
+program with no browser build, licensed **GPL-2.0**. `market-ui`'s JavaScript is
+shipped to users' browsers, which is distribution, so copying its code in would put
+`market-ui` under the GPL. Of its feature list, stylus pressure, LaTeX, compass and
+set-square, audio notes, paper backgrounds and Lua plugins do not fit a research
+product. Text-selection highlighting, notes, and a page sidebar do.
+
+**What we have:**
+
+- `pdfjs-dist ^6.1.200` is in `apps/market-ui/package.json` but used **only** in
+  `apps/market-ui/src/services/pdfPostRenderQa.ts` (lines 102–109) to extract text
+  from our own generated reports. Nothing in the app displays a PDF.
+- `apps/market-ui/src/pages/DocumentsPage.tsx` accepts `.pdf,.docx,.txt,.html`
+  (line 172) and posts to `${GRAVITY_API}/v1/documents/ingest` (line 76).
+- **The original file is discarded.** `services/gravity-api/app/api/routes/documents.py`
+  lines 170–261 read the upload, call `ingest_bytes`, and return — no storage write.
+  A search of `app/ingestion/` for storage, bucket, upload or save found only a
+  text-truncation comment. `market-ui` has no `storage.from(...).upload` anywhere.
+  **There are no original bytes to render**, which is why PA-2 exists.
+- Supabase Storage already works server-side in this repo (the TN blob cache and the
+  Dexter journal call `/storage/v1`), so a bucket is a known pattern, not new infra.
+- `apps/market-ui/src/components/company/FilingsTab.tsx` is 23 lines: a list of rows
+  linking out. Filings cannot be read in-app today.
+- `apps/market-ui/api` holds **12 functions** — the Vercel Hobby cap.
+
+## 2. Anchors
+
+| Piece | Lands in |
+|---|---|
+| Keep the original | `DocumentsPage.tsx` upload path → private bucket `documents` |
+| Viewer | new component on `pdfjs-dist` 6 (render + text layer) |
+| Highlights | table `document_annotations`, read and written with the user's JWT |
+| Gate | the probe, written by PA-1 |
+
+## 3. Doctrine
+
+1. **Ideas, not code.** Xournal++ is GPL-2.0; no line of it enters this repo.
+2. **No new npm dependency without approval.** `pdfjs-dist` 6 renders pages and a
+   text layer, which is all highlighting needs. `react-pdf-highlighter` would do it
+   faster but bundles its own pdf.js, shipping two copies to every user. `pdf-lib`
+   (for export) is why export is a gap, not a task.
+3. **Owner-only, and proven.** Files and highlights belong to one user. Row-level
+   security on the bucket and the table, and R3 must show a second user denied.
+4. **No new API route.** The Vercel cap is 12 and we are at 12. The browser talks to
+   Supabase directly with the signed-in user's token.
+5. **Uploaded PDFs only.** Filings are HTML and are not readable in-app yet; that is
+   a different technique (text-quote anchors over HTML) and a separate roadmap.
+
+## 4. Budget and resource caps
+
+- **7 tasks**, **20 iterations**, **$0** of LLM spend (nothing here calls a model).
+- Supabase Storage: print bucket usage each writing iteration; **halt at 500 MB**
+  (free tier is 1 GB). Database stays under the existing 450 MB ceiling.
+
+## 5. Gaps
+
+- **G1** — uploaded originals are discarded; nothing exists to render.
+- **G2** — no PDF viewer anywhere in the app.
+- **G3** — no place to store a highlight or a note.
+- **G4** — filings cannot be read in-app, so they cannot be annotated. Out of scope (§3.5).
+- **G5** — no export of an annotated PDF. Out of scope: needs `pdf-lib` (§3.2).
+
+## 6. Acceptance rows
+
+All owned by the probe PA-1 writes, unless noted.
+
+| Row | Assertion |
+|---|---|
+| R1 | the probe runs end to end and exits non-zero on any failing row |
+| R2 | after an upload, the owner can fetch the original PDF bytes back, byte-identical (sha256 match) |
+| R3 | a second signed-in user gets nothing back for the first user's file and annotations — no bytes, 0 rows |
+| R4 | the viewer renders every page of the fixture PDF, each with a text layer whose text contains a known phrase |
+| R5 | a highlight with a note survives a reload at the same page and the same coordinates, to within 1 PDF point |
+| R6 | `apps/market-ui/api` holds ≤12 functions and `package.json` gains no dependency beyond the approved list |
+| R7 | full `market-ui` vitest suite green and `tsc -p tsconfig.app.json` clean |
+| R8 | storage used printed each writing iteration, ≤ the §4 cap |
+
+## 7. Task ledger
+
+- [ ] **PA-1 · The gate. Write the probe — one assertion per §6 row, non-zero exit on any failure, rows owned by an open task report KNOWN instead of failing (the `reach-probe` pattern). Until it exists, writing it IS the task. `review: auto`. Rows R1, R6, R7, R8. ceiling: 3**
+- [ ] **PA-2 · Keep the original. The upload path in `DocumentsPage.tsx` also stores the file in a private Supabase bucket `documents` under `{user_id}/{document_id}.pdf`, with storage policies that let only the owner read it. Creating the bucket and its policies changes the shared production project, so the migration is written and applied only after the user approves the SQL. `review: human`. Rows R2, R3, R8. ceiling: 3**
+- [ ] **PA-3 · Viewer. A PDF viewer on `pdfjs-dist` 6 — pages rendered lazily with a text layer — opened from the Documents list. No new dependency. `review: auto`. Rows R4, R6, R7. ceiling: 4**
+- [ ] **PA-4 · Highlight and note. Selecting text creates a highlight; its screen rectangles are converted to PDF coordinates and saved with the quoted text, colour and an optional note to `document_annotations`, owner-only by row-level security, then redrawn on load. The table is the same shared-project change as PA-2 and needs the same approval. `review: human`. Rows R3, R5, R7. ceiling: 4**
+- [ ] **PA-5 · Page sidebar. Thumbnails with click-to-jump, plus the PDF's own outline when it has one. `review: auto`. Rows R4, R7. ceiling: 3**
+- [ ] **PA-6 · End to end. A browser test uploads a fixture PDF, highlights a phrase, reloads, and finds the highlight in place; a second test signs in as another user and finds nothing. `review: auto`. Rows R2, R3, R5. ceiling: 3**
+- [ ] **PA-7 · Sweep. Run the probe and the full suite once, record every §6 row's final state and the §4 readings, and say plainly which of §5 G1–G5 remain open. `review: auto`. Rows R1–R8. ceiling: 2**
+
+## 8. Progress log
+
+Grammar, one line per iteration: `- PA-n · iter k · R1 green, R4 red · <measured numbers>  [· fail: <mode>]`.
+`iter k` counts iterations **of that task**, not of the loop. Escalations: `- ESCALATION · PA-n · <what was asked, what came back>`.
+
+- PA-0 · iter 0 · R1 n/a · baseline from §1: originals discarded, no viewer, no annotation store, `pdfjs-dist` 6.1.200 present, Vercel functions 12/12, LLM spend $0.00
+
+## 9. Stop — three conditions, name which fired
+
+- **TARGET** — no `[ ]` remains in §7 **and** the PA-7 sweep ran with the probe exiting 0.
+- **BUDGET** — 7 tasks, 20 iterations, or $0 of LLM spend exceeded, whichever comes first.
+- **STALL** — 3 consecutive iterations with no §6 row changing state and no new failure mode.
+
+## 10. Escalations — halt, do not decide alone
+
+- **E-DDL** — any bucket, table or policy change on the shared Supabase project. Show the SQL; apply only on approval.
+- **E-DEP** — any new npm dependency, including `pdf-lib` and `react-pdf-highlighter`.
+- **E-V** — a thirteenth Vercel function, or any edit to `vercel.json`.
+- **E-D** — any deploy beyond `vercel --prod` on `market-ui`, and any `git push`.
+- **E-S** — storage past the §4 cap.
+
+## 11. Cadence
+
+**120s.** Every iteration is work this loop performs itself. An escalation waiting on
+the user is not something to poll: log it and move to the next unblocked task.
+
+## 12. Loop graph
+
+```mermaid
+flowchart TD
+    W["wakeup · 120s · §11"] --> G["gate: node scripts/graph-lint.mjs + governance.mjs + the probe (PA-1)"]
+    G -->|non-zero| K["§9 KILL · halt, log the failing row in §8"]
+    G -->|zero| T["first unchecked task in §7 · PA-1..PA-7"]
+    T --> H{"touches the shared Supabase project?"}
+    H -->|yes: PA-2, PA-4| E["§10 E-DDL · show the SQL, wait for approval"]
+    H -->|no| M["build locally against §1 · no new dependency (§3)"]
+    M --> A{"§6 row green?"}
+    A -->|no| L["log the failure mode in §8 · retry under the task ceiling"]
+    A -->|yes| C["commit · run the global gate-guard · tick §8"]
+    C --> S{"§9 stop fired?"}
+    S -->|TARGET or BUDGET or STALL| R["report which one · PA-7 sweep"]
+    S -->|no| W
+    L --> W
+    K --> R
+    E --> W
+    N["contract: docs/LOOP_CONVENTIONS.md · upload path DocumentsPage.tsx · pdfPostRenderQa.ts"] --> T
+```
