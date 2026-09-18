@@ -165,9 +165,30 @@ function rowR4() {
     record('R4', results.every(r => r.endsWith('keyless')), results.join(', '));
 }
 
-/** R5 — deep-research source quality. Owned by AR-4, measured on the AR-5 dev split. */
-function rowR5() {
-    record('R5', false, 'dev split not built (AR-5)');
+/**
+ * R5 — source quality on the pre-registered dev split.
+ *
+ * Reads the artifact rather than re-running 12 live queries every wakeup, and
+ * refuses it when `queriesHash` no longer matches scripts/reach-queries.json —
+ * so editing the queries cannot silently carry an old pass forward. The hash is
+ * imported from the runner, not recomputed here, because two copies of the same
+ * hash rule drift and the drift is invisible until it matters.
+ */
+async function rowR5() {
+    let artifact;
+    try {
+        artifact = JSON.parse(readFileSync('docs/reach-eval-dev.json', 'utf8'));
+    } catch {
+        return record('R5', false, 'no dev-split artifact; run node scripts/reach-eval.mjs');
+    }
+    const { queriesHash } = await import('./reach-eval.mjs');
+    if (artifact.queriesHash !== queriesHash) {
+        return record('R5', false, `artifact hash ${artifact.queriesHash} != queries ${queriesHash} — stale, re-run the split`);
+    }
+    const spec = JSON.parse(readFileSync('scripts/reach-queries.json', 'utf8'));
+    const covered = artifact.total === spec.dev.length;
+    record('R5', covered && artifact.passed === artifact.total,
+        `${artifact.passed}/${artifact.total} dev queries pass (v${spec.version}, ran ${artifact.ranAt?.slice(0, 16) ?? '?'})`);
 }
 
 /** R6 — no cookie credential in code. The guardrail §3.1 turns into an exit code. */
@@ -273,7 +294,7 @@ console.log(`reach-probe · ${LEDGER}\n`);
 await rowR2();
 await rowR3();
 rowR4();
-rowR5();
+await rowR5();
 rowR6();
 rowR7();
 rowR8();

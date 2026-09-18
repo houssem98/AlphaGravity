@@ -158,6 +158,22 @@ describe('when Tavily fails', () => {
         expect(body.exa).toBeTruthy();
     });
 
+    it('retries once when Exa returns nothing parseable, because it throttles under burst', async () => {
+        process.env.EXA_RETRY_DELAY_MS = '1';
+        let attempt = 0;
+        const calls = stubUpstreams({
+            tavily: () => new Response('quota', { status: 432 }),
+            exa: () => (++attempt === 1 ? exaFrame('') : exaFrame(EXA_TEXT)),
+        });
+        const res = await search();
+        const body = await res.json();
+
+        expect(res.status).toBe(200);
+        expect(body.results).toHaveLength(2);
+        expect(calls).toEqual(['tavily', 'exa', 'exa']);
+        delete process.env.EXA_RETRY_DELAY_MS;
+    });
+
     it('treats an unparseable Exa body as a failure, not an empty result set', async () => {
         stubUpstreams({
             tavily: () => new Response('quota', { status: 432 }),

@@ -52,8 +52,28 @@ export function parseExaText(text: string, max: number): SearchResult[] {
     }).filter(r => r.url);
 }
 
-/** Keyless web search. Throws so the caller can report why it was unusable. */
+/**
+ * Keyless web search. Throws so the caller can report why it was unusable.
+ *
+ * Retries once on an empty body: measured 2026-09-18, firing 12 queries
+ * back-to-back returned nothing parseable for 4 of them, and re-running one of
+ * those by hand returned 29,716 characters of valid records. The endpoint
+ * throttles under burst rather than erroring, so without this a busy research
+ * run turns a rate limit into "the web had nothing to say".
+ */
 async function exaSearch(query: string, max: number): Promise<SearchResult[]> {
+    try {
+        return await exaSearchOnce(query, max);
+    } catch (err: any) {
+        if (!/no parseable results|no SSE data frame/.test(err?.message ?? '')) throw err;
+        await new Promise(r => setTimeout(r, EXA_RETRY_DELAY_MS));
+        return exaSearchOnce(query, max);
+    }
+}
+
+const EXA_RETRY_DELAY_MS = Number(process.env.EXA_RETRY_DELAY_MS ?? 1500);
+
+async function exaSearchOnce(query: string, max: number): Promise<SearchResult[]> {
     const upstream = await fetch(EXA_MCP_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },

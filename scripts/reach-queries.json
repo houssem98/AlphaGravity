@@ -1,0 +1,70 @@
+{
+  "_comment": [
+    "AR-5 · the pre-registered query set and split. Written BEFORE any result",
+    "existed, and the runner (scripts/reach-eval.mjs) grades it unmodified.",
+    "",
+    "The split is fixed here, not chosen at run time: 12 dev queries the loop may",
+    "look at every closing task, and 8 holdout queries that stay untouched until",
+    "the AR-7 sweep. A loop that checks its threshold every iteration is peeking",
+    "repeatedly (LOOP_STANDARD §3), so the dev half is descriptive and only the",
+    "holdout run is allowed to be decisive.",
+    "",
+    "Queries are the shapes this product actually serves: filings, figures,",
+    "guidance, competitive and macro questions. Changing this file changes the",
+    "hash the probe checks, which invalidates a stale result artifact by design."
+  ],
+  "_v2": [
+    "VERSION 2, and the change is declared rather than quiet. v1 ran unmodified",
+    "and scored 1/12 — that result is kept at docs/reach-eval-dev-v1.json and is",
+    "NOT overwritten. Diagnosis found two instrument defects, not two quality",
+    "findings, so v2 repairs the instrument and is a NEW registration whose",
+    "result stands on its own; the two are never pooled.",
+    "",
+    "Defect 1: the runner fired 12 queries back-to-back and Exa returned nothing",
+    "parseable for 4 of them. Re-running one by hand returned 29,716 characters",
+    "of valid records, so the endpoint throttles under burst instead of erroring.",
+    "v2 retries once. The same defect was real in the product and was fixed in",
+    "exaSearch (services/market-server/src/routes/tavily.ts).",
+    "",
+    "Defect 2: 'resolves' was a bare HEAD from this machine, which measured",
+    "whether SEC-style bot gates like our user agent, not whether the citation is",
+    "real — sec.gov returns 403 to both HEAD and GET here while Jina reads the",
+    "same page fine (15,847 bytes, R2). v2 resolves through r.jina.ai, the path",
+    "the product actually reads sources with, so the check now asks the question",
+    "that matters: can our pipeline read this citation?"
+  ],
+  "version": 2,
+  "created": "2026-09-18",
+  "checks": {
+    "min_results": 1,
+    "min_distinct_domains": 3,
+    "urls_sampled_per_query": 3,
+    "url_ok_below_status": 400,
+    "resolver": "jina",
+    "search_attempts": 2
+  },
+  "dev": [
+    "AMD fiscal 2025 cost of goods sold",
+    "NVIDIA data center revenue fiscal 2026",
+    "Apple 10-K risk factors supply chain concentration",
+    "Microsoft Azure capacity constraints guidance",
+    "Tesla automotive gross margin excluding regulatory credits",
+    "Boeing 737 MAX deliveries 2026",
+    "Federal Reserve dot plot September 2026",
+    "US CPI shelter component disinflation 2026",
+    "semiconductor export controls China impact revenue",
+    "Eli Lilly GLP-1 manufacturing capacity expansion",
+    "JPMorgan net interest income guidance 2026",
+    "commercial real estate office loan delinquency rate 2026"
+  ],
+  "holdout": [
+    "Amazon AWS operating margin fiscal 2025",
+    "Meta capital expenditure guidance 2026",
+    "Costco membership fee income growth",
+    "Novo Nordisk Wegovy supply constraints",
+    "ASML EUV bookings backlog 2026",
+    "US high yield spread credit conditions 2026",
+    "Berkshire Hathaway cash position 2026",
+    "lithium prices battery demand outlook 2026"
+  ]
+}
