@@ -4,10 +4,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
     Upload, Database, Search, CheckCircle,
-    AlertCircle, Loader2, File, X,
+    AlertCircle, Loader2, File, X, Eye,
 } from 'lucide-react';
 import { parsePlanLimit, type PlanLimit } from '../services/billing';
 import PlanLimitNotice from '../components/billing/PlanLimitNotice';
+import PdfViewer from '../components/pdf/PdfViewer';
 
 interface IngestedDocument {
     id: string;
@@ -38,6 +39,9 @@ export default function DocumentsPage() {
     const [filterTicker, setFilterTicker] = useState('');
     const [filterType, setFilterType] = useState('');
     const [uploads, setUploads] = useState<UploadState[]>([]);
+    // PA-3: the file the viewer is showing. Only a PDF still held by this browser
+    // session can be opened until PA-2 keeps originals — ingest discards them.
+    const [viewing, setViewing] = useState<{ name: string; data: Uint8Array } | null>(null);
     const [isDragOver, setIsDragOver] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -207,6 +211,14 @@ export default function DocumentsPage() {
                                     {u.result?.chunk_count} chunks
                                 </span>
                             )}
+                            {u.progress === 'done' && u.file.type === 'application/pdf' && (
+                                <button
+                                    onClick={async () => setViewing({ name: u.file.name, data: new Uint8Array(await u.file.arrayBuffer()) })}
+                                    className="flex items-center gap-1 px-2 py-1 text-xs text-[#00F0FF] hover:bg-white/10 rounded-lg transition-colors"
+                                >
+                                    <Eye className="w-3.5 h-3.5" /> View
+                                </button>
+                            )}
                             {u.progress === 'error' && !u.planLimit && (
                                 <span className="flex items-center gap-1 text-xs text-red-400 max-w-[200px] truncate">
                                     <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
@@ -313,6 +325,21 @@ export default function DocumentsPage() {
                     </tbody>
                 </table>
             </div>
+
+            {viewing && (
+                <div className="fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-sm" role="dialog" aria-label={`Viewing ${viewing.name}`}>
+                    <div className="flex items-center gap-3 px-6 py-3 border-b border-white/10 bg-[#0B0F17]">
+                        <File className="w-4 h-4 text-[#A7B0C8]" />
+                        <span className="flex-1 text-sm text-white truncate">{viewing.name}</span>
+                        <button onClick={() => setViewing(null)} className="p-1.5 hover:bg-white/10 rounded-lg transition-colors" aria-label="Close viewer">
+                            <X className="w-4 h-4 text-[#A7B0C8]" />
+                        </button>
+                    </div>
+                    <div className="flex-1 overflow-auto">
+                        <PdfViewer data={viewing.data} />
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
