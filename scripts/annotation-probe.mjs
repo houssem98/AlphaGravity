@@ -177,12 +177,42 @@ function rowR4() {
     record('R4', v.ok, `${files.join(', ')} · ${v.summary}`);
 }
 
-/** R5 — a highlight survives a reload within 1 PDF point. Arms when PA-4 adds its test. */
-function rowR5() {
+/**
+ * R5 — a highlight survives a reload at the same page and coordinates, within 1 PDF point.
+ *
+ * Strengthened in PA-4 iter 1, before any annotation test existed: this used to go
+ * green whenever a `*annotation*.test.ts` passed, so a test against a mocked store
+ * would have "proven" persistence that never touched a database. It now needs BOTH
+ * the unit tests AND a live round-trip — a signed-in user saves a highlight to the
+ * real table, reads it back, and gets the same rectangles within 1 pt.
+ */
+async function rowR5() {
     const files = testsMatching(/annotation.*\.test\.tsx?$/i);
     if (files.length === 0) return record('R5', false, 'no annotation test yet');
     const v = runVitest(files);
-    record('R5', v.ok, `${files.join(', ')} · ${v.summary}`);
+    if (!v.ok) return record('R5', false, `${files.join(', ')} · ${v.summary}`);
+    if (!env.E2E_EMAIL || !env.E2E_PASSWORD) {
+        return record('R5', false, `unit ${v.summary}, but no signed-in user — persistence unmeasured`);
+    }
+    const a = await signIn(env.E2E_EMAIL, env.E2E_PASSWORD);
+    const rects = [[48, 776.29, 314.8, 792.49]];
+    const base = `${env.SUPABASE_URL}/rest/v1/document_annotations`;
+    const headers = { ...asUser(a.token), 'Content-Type': 'application/json', Prefer: 'return=representation' };
+    const made = await fetch(base, {
+        method: 'POST', headers,
+        body: JSON.stringify({ document_id: '_probe', page: 1, rects, quote: 'probe', note: 'probe note' }),
+    });
+    if (!made.ok) return record('R5', false, `unit ${v.summary}, but saving to document_annotations failed (${made.status})`);
+    const [row] = await made.json();
+    try {
+        const back = await fetch(`${base}?id=eq.${row.id}&select=page,rects,note`, { headers: asUser(a.token) });
+        const [got] = await back.json();
+        const drift = Math.max(...got.rects.flat().map((n, i) => Math.abs(n - rects.flat()[i])));
+        record('R5', got.page === 1 && got.note === 'probe note' && drift <= 1,
+            `unit ${v.summary} · live round-trip page ${got.page}, drift ${drift.toFixed(3)} pt, note ${got.note === 'probe note' ? 'kept' : 'LOST'}`);
+    } finally {
+        await fetch(`${base}?id=eq.${row.id}`, { method: 'DELETE', headers: asUser(a.token) }).catch(() => {});
+    }
 }
 
 /** R6 — Vercel function budget and a frozen dependency list. */
@@ -255,7 +285,7 @@ try { await rowsR2andR3file(); } catch (err) {
 }
 try { await rowR3notes(); } catch (err) { record('R3·notes', false, `error: ${err.message}`, 'R3notes'); }
 rowR4();
-rowR5();
+try { await rowR5(); } catch (err) { record('R5', false, `error: ${err.message}`); }
 rowR6();
 rowR7();
 await rowR8();

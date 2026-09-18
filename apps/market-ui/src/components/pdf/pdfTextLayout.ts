@@ -43,6 +43,38 @@ export function multiply(m1: readonly number[], m2: readonly number[]): Matrix {
     ];
 }
 
+/** Inverse of an affine matrix — the viewport maps points to pixels, this maps back. */
+export function invert(m: readonly number[]): Matrix {
+    const det = m[0] * m[3] - m[1] * m[2];
+    return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det, (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det];
+}
+
+const apply = (m: readonly number[], x: number, y: number): [number, number] =>
+    [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+/** A highlight rectangle as stored: PDF points, [x0, y0, x1, y1] with x0 < x1 and y0 < y1. */
+export type PdfRect = [number, number, number, number];
+
+export interface ScreenRect { left: number; top: number; width: number; height: number }
+
+/**
+ * A selection's box on screen, relative to its page, -> PDF points. PA-4 stores
+ * highlights this way so they land on the same words at any zoom or screen size.
+ */
+export function screenRectToPdf(viewportTransform: readonly number[], r: ScreenRect): PdfRect {
+    const inv = invert(viewportTransform);
+    const [ax, ay] = apply(inv, r.left, r.top);
+    const [bx, by] = apply(inv, r.left + r.width, r.top + r.height);
+    return [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
+}
+
+/** A stored highlight -> its box on screen at the current viewport. */
+export function pdfRectToScreen(viewportTransform: readonly number[], [x0, y0, x1, y1]: PdfRect): ScreenRect {
+    const [ax, ay] = apply(viewportTransform, x0, y0);
+    const [bx, by] = apply(viewportTransform, x1, y1);
+    return { left: Math.min(ax, bx), top: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) };
+}
+
 /** Place every non-blank text item of one page in viewport (CSS pixel) space. */
 export function layoutTextItems(items: readonly TextItemLike[], viewportTransform: readonly number[]): TextSpan[] {
     const scale = Math.hypot(viewportTransform[0], viewportTransform[1]);
