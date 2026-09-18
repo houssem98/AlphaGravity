@@ -46,7 +46,7 @@ gets the PDF, the checks and the citations for free.
 | AI actions | existing `/api/llm/chat`, one call per action |
 | Charts | `exhibitExtract.ts` guard + `ExhibitChart.tsx` renderer |
 | Save | `research_reports` |
-| Gate | the probe, written by RE-1 |
+| Gate | `scripts/editor-probe.mjs` (RE-1); rows R1–R6 in `apps/market-ui/eval/reportEditor.probe.ts` + `reportEditor.ui.probe.tsx`, module and UI contract pinned in `apps/market-ui/eval/reportEditor.fixtures.ts` |
 
 ## 3. Doctrine
 
@@ -90,15 +90,15 @@ All owned by the probe RE-1 writes, unless noted.
 | R1 | the probe runs end to end and exits non-zero on any failing row |
 | R2 | split-then-join returns every archived report's markdown byte-identical when nothing is edited |
 | R3 | text changed in the editor appears in the downloaded PDF, read back with `pdfjs-dist` |
-| R4 | an AI rewrite that drops, adds or renumbers a citation marker is rejected; an accepted one keeps the exact same markers |
+| R4 | an AI rewrite that drops, adds or renumbers a citation marker is rejected; an accepted one keeps the exact same markers; a rewrite that introduces a number absent from its input is rejected (§3.2, added by RE-1) |
 | R5 | every value in an AI chart appears verbatim in its source section; a chart with an invented value is rejected |
-| R6 | an AI diagram is valid against the fixed block schema or rejected, and renders both on screen and in the PDF |
+| R6 | an AI diagram is valid against the fixed block schema or rejected, and renders both on screen and in the PDF; a diagram carrying a number absent from its source section is rejected (§3.2, added by RE-1) |
 | R7 | no new npm dependency beyond the approved list, `apps/market-ui/api` ≤12 functions, no new API route |
 | R8 | full `market-ui` vitest suite green, `tsc -p tsconfig.app.json` clean, LLM spend printed and ≤ the §4 cap |
 
 ## 7. Task ledger
 
-- [ ] **RE-1 · The gate. Write the probe — one assertion per §6 row, non-zero exit on any failure, rows owned by an open task report KNOWN (the `reach-probe` pattern). Until it exists, writing it IS the task. `review: auto`. Rows R1, R7, R8. ceiling: 3**
+- [x] **RE-1 · The gate. Write the probe — one assertion per §6 row, non-zero exit on any failure, rows owned by an open task report KNOWN (the `reach-probe` pattern). Until it exists, writing it IS the task. `review: auto`. Rows R1, R7, R8. ceiling: 3**
 - [ ] **RE-2 · Block model. Pure functions that split `report.markdown` into blocks (heading, paragraph, list, table, quote, diagram) and join them back. Unedited, the join must be byte-identical to the input across the archived reports. `review: auto`. Rows R2, R8. ceiling: 3**
 - [ ] **RE-3 · Edit mode. An Edit toggle beside the PDF button. Each block becomes a card with a hover toolbar: edit in place, delete, move up/down, add a block below. Undo and redo. The PDF preview receives the edited report. `review: auto`. Rows R3, R7, R8. ceiling: 4**
 - [ ] **RE-4 · AI on a paragraph. Rewrite, Shorten, Expand, Simplify, and a free-text "Ask AI" on any block, one `/api/llm/chat` call each, shown as a before/after the user accepts or rejects. The citation guard rejects any result whose markers differ from the input's. `review: auto`. Rows R4, R8. ceiling: 4**
@@ -113,6 +113,7 @@ Grammar, one line per iteration: `- RE-n · iter k · R1 green, R4 red · <measu
 `iter k` counts iterations **of that task**. Escalations: `- ESCALATION · RE-n · <what was asked, what came back>`.
 
 - RE-0 · iter 0 · R1 n/a · baseline from §1: 0 edit handlers in 1,179 lines, PDF built from `report.markdown`, guards present in `exhibitExtract.ts`, only DeepSeek live, Vercel functions 12/12, LLM spend $0.00
+- RE-1 · iter 1 · R1 green, R7 green, R8 green, R2–R6 KNOWN · `node scripts/editor-probe.mjs` exit 0 in 91s: 15 spec tests (node 11, dom 4, 22s), instruments 2/2 (pdfjs reads `QWVK` + `130.5B` from a react-pdf render; DOM harness captures the report `generatePdfBlob` receives, byte-equal to input); R2 1/4 (corpus 21 archived reports in `eval/out`, all CRLF, gitignored so the count is asserted ≥20), R3 0/2, R4 0/3, R5 0/1, R6 0/3 — all "module not found" or raw JSON in PDF/DOM; R7 0 new deps across 3 package.json vs `3894d7f`, 12/12 functions, vercel.json unchanged, market-server routes 54/54; R8 vitest 1572 pass / 0 fail / 0 broken, tsc clean, $0.00 of $5; `--self-check` 13/13. Mutation run (+`mermaid` dep, +`api/newfn.ts`, RE-2 ticked): R7 13/12 + new dep + new fn caught, R2 RED, exit 1. Finding about the ledger: R4 and R6 extended with §3.2's number rule (Expand and key-figures are the invention vectors the citation-only text missed) · fail: git grep with `--untracked` after the pattern parsed it as a revision, counted 0 routes and passed "no new route" vacuously — now options-first, and a grep error is NaN, which fails the row
 
 ## 9. Stop — three conditions, name which fired
 
@@ -136,7 +137,7 @@ Grammar, one line per iteration: `- RE-n · iter k · R1 green, R4 red · <measu
 
 ```mermaid
 flowchart TD
-    W["wakeup · 120s · §11"] --> G["gate: node scripts/graph-lint.mjs + governance.mjs + the probe (RE-1)"]
+    W["wakeup · 120s · §11"] --> G["gate: node scripts/graph-lint.mjs + governance.mjs + scripts/editor-probe.mjs (RE-1)"]
     G -->|non-zero| K["§9 KILL · halt, log the failing row in §8"]
     G -->|zero| T["first unchecked task in §7 · RE-1..RE-8"]
     T --> A{"does the change keep markdown the source of truth? §3"}
