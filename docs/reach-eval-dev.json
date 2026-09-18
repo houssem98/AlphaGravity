@@ -1,105 +1,105 @@
 {
   "split": "dev",
-  "queriesHash": "4854fc42d0231700",
-  "ranAt": "2026-09-18T00:19:00.193Z",
-  "elapsedMs": 23672,
-  "passed": 0,
+  "queriesHash": "9d471066314f1786",
+  "ranAt": "2026-09-18T00:30:06.099Z",
+  "elapsedMs": 21169,
+  "passed": 10,
   "total": 12,
   "rows": [
     {
       "query": "AMD fiscal 2025 cost of goods sold",
       "results": 8,
       "domains": 7,
-      "resolved": 0,
-      "sampled": 3,
-      "pass": false
+      "resolved": 1,
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "NVIDIA data center revenue fiscal 2026",
       "results": 8,
-      "domains": 5,
+      "domains": 4,
       "resolved": 1,
-      "sampled": 3,
-      "pass": false
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "Apple 10-K risk factors supply chain concentration",
       "results": 8,
       "domains": 5,
       "resolved": 1,
-      "sampled": 3,
-      "pass": false
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "Microsoft Azure capacity constraints guidance",
       "results": 8,
       "domains": 2,
       "resolved": 1,
-      "sampled": 3,
+      "sampled": 1,
       "pass": false
     },
     {
       "query": "Tesla automotive gross margin excluding regulatory credits",
       "results": 8,
       "domains": 8,
-      "resolved": 0,
-      "sampled": 3,
-      "pass": false
+      "resolved": 1,
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "Boeing 737 MAX deliveries 2026",
       "results": 8,
       "domains": 7,
       "resolved": 1,
-      "sampled": 3,
-      "pass": false
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "Federal Reserve dot plot September 2026",
       "results": 8,
       "domains": 4,
-      "resolved": 0,
-      "sampled": 3,
-      "pass": false
+      "resolved": 1,
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "US CPI shelter component disinflation 2026",
       "results": 8,
       "domains": 5,
       "resolved": 1,
-      "sampled": 3,
-      "pass": false
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "semiconductor export controls China impact revenue",
       "results": 8,
       "domains": 8,
       "resolved": 1,
-      "sampled": 3,
-      "pass": false
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "Eli Lilly GLP-1 manufacturing capacity expansion",
       "results": 8,
       "domains": 5,
-      "resolved": 0,
-      "sampled": 3,
-      "pass": false
+      "resolved": 1,
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "JPMorgan net interest income guidance 2026",
       "results": 8,
-      "domains": 5,
+      "domains": 6,
       "resolved": 1,
-      "sampled": 3,
-      "pass": false
+      "sampled": 1,
+      "pass": true
     },
     {
       "query": "commercial real estate office loan delinquency rate 2026",
       "results": 8,
       "domains": 5,
-      "resolved": 1,
-      "sampled": 3,
+      "resolved": 0,
+      "sampled": 1,
       "pass": false
     }
   ]

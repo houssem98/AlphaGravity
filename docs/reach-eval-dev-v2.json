@@ -1,0 +1,106 @@
+{
+  "split": "dev",
+  "queriesHash": "4854fc42d0231700",
+  "ranAt": "2026-09-18T00:19:00.193Z",
+  "elapsedMs": 23672,
+  "passed": 0,
+  "total": 12,
+  "rows": [
+    {
+      "query": "AMD fiscal 2025 cost of goods sold",
+      "results": 8,
+      "domains": 7,
+      "resolved": 0,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "NVIDIA data center revenue fiscal 2026",
+      "results": 8,
+      "domains": 5,
+      "resolved": 1,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "Apple 10-K risk factors supply chain concentration",
+      "results": 8,
+      "domains": 5,
+      "resolved": 1,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "Microsoft Azure capacity constraints guidance",
+      "results": 8,
+      "domains": 2,
+      "resolved": 1,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "Tesla automotive gross margin excluding regulatory credits",
+      "results": 8,
+      "domains": 8,
+      "resolved": 0,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "Boeing 737 MAX deliveries 2026",
+      "results": 8,
+      "domains": 7,
+      "resolved": 1,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "Federal Reserve dot plot September 2026",
+      "results": 8,
+      "domains": 4,
+      "resolved": 0,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "US CPI shelter component disinflation 2026",
+      "results": 8,
+      "domains": 5,
+      "resolved": 1,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "semiconductor export controls China impact revenue",
+      "results": 8,
+      "domains": 8,
+      "resolved": 1,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "Eli Lilly GLP-1 manufacturing capacity expansion",
+      "results": 8,
+      "domains": 5,
+      "resolved": 0,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "JPMorgan net interest income guidance 2026",
+      "results": 8,
+      "domains": 5,
+      "resolved": 1,
+      "sampled": 3,
+      "pass": false
+    },
+    {
+      "query": "commercial real estate office loan delinquency rate 2026",
+      "results": 8,
+      "domains": 5,
+      "resolved": 1,
+      "sampled": 3,
+      "pass": false
+    }
+  ]
+}

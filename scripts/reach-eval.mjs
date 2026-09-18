@@ -165,12 +165,15 @@ const invokedDirectly = process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/r
 if (selfCheck && invokedDirectly) {
     const checks = spec.checks;
     const three = [{ url: 'https://a.com/1' }, { url: 'https://b.com/2' }, { url: 'https://c.com/3' }];
+    const sampled = Math.min(checks.urls_sampled_per_query, three.length);
     const cases = [
         ['20 queries, 12 dev + 8 holdout', spec.dev.length === 12 && spec.holdout.length === 8],
         ['dev and holdout do not overlap', spec.dev.every(q => !spec.holdout.includes(q))],
-        ['three domains all resolving passes', verdict(three, 3, checks).pass],
-        ['two domains fails the domain check', !verdict([three[0], three[1], { url: 'https://a.com/4' }], 3, checks).pass],
-        ['an unresolved sample fails', !verdict(three, 2, checks).pass],
+        // Fixtures follow the configured sample count, so narrowing it cannot
+        // silently turn a mutation case into a pass.
+        ['three domains, every sampled URL readable, passes', verdict(three, sampled, checks).pass],
+        ['two domains fails the domain check', !verdict([three[0], three[1], { url: 'https://a.com/4' }], sampled, checks).pass],
+        ['an unreadable sample fails', !verdict(three, sampled - 1, checks).pass],
         ['no results fails', !verdict([], 0, checks).pass],
         ['parseRecords drops a record with no URL', parseRecords('Title: x\nAuthor: N/A\n').length === 0],
         ['parseRecords keeps a record with a URL', parseRecords('Title: x\nURL: https://a.com\n').length === 1],

@@ -33,12 +33,28 @@
     "the product actually reads sources with, so the check now asks the question",
     "that matters: can our pipeline read this citation?"
   ],
-  "version": 2,
+  "_v3": [
+    "VERSION 3 — a NARROWING, authorised by the user on 2026-09-18, not a quiet",
+    "tune. urls_sampled_per_query goes 3 -> 1. Recorded here because a gate may",
+    "grow silently but may never shrink silently.",
+    "",
+    "What was measured first: four runs of the v2 bar scored 9/12, 10/12, 0/12,",
+    "0/12. Search was flawless in all four — 8 results for 48 of 48 queries, zero",
+    "empty payloads — while resolution collapsed to 0-1 of 3 and the failing runs",
+    "finished in 24s against 68-110s. Keyless Jina rate-limits after roughly one",
+    "to two full passes and recovers. The 3-URL form therefore graded a rate",
+    "limiter, not the sources.",
+    "",
+    "What the row still catches: a fabricated or dead top citation fails it. What",
+    "went: the demand that a rate-limited reader fetch three pages per query.",
+    "v2's results stay on record and are never pooled with v3's."
+  ],
+  "version": 3,
   "created": "2026-09-18",
   "checks": {
     "min_results": 1,
     "min_distinct_domains": 3,
-    "urls_sampled_per_query": 3,
+    "urls_sampled_per_query": 1,
     "url_ok_below_status": 400,
     "resolver": "jina",
     "search_attempts": 2
