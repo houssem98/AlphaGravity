@@ -9,6 +9,8 @@ import {
 import { parsePlanLimit, type PlanLimit } from '../services/billing';
 import PlanLimitNotice from '../components/billing/PlanLimitNotice';
 import PdfViewer from '../components/pdf/PdfViewer';
+import { getAccessToken } from '../services/supabase';
+import { storeOriginalPdf, loadStoredPdf, type StoreResult } from '../services/documentStore';
 
 interface IngestedDocument {
     id: string;
@@ -28,9 +30,23 @@ interface UploadState {
     planLimit?: PlanLimit;
     result?: any;
     error?: string;
+    /** PA-2: whether the original PDF was kept for viewing later, and if not, why. */
+    stored?: StoreResult;
 }
 
-const GRAVITY_API = 'http://localhost:8000';
+// This was hard-coded to http://localhost:8000, so in production the page called
+// the visitor's own machine and could never list or upload anything. Every other
+// caller of gravity-api reads VITE_GRAVITY_API_URL; this one now does too.
+const GRAVITY_API = import.meta.env.VITE_GRAVITY_API_URL || 'http://localhost:8000';
+
+// gravity-api's list and ingest routes both require auth, and this page sent no
+// token: production answered 401 to every upload (measured 2026-09-19). The
+// Supabase session token is accepted there — the same request with it reached the
+// "Empty file" check instead.
+async function authHeaders(): Promise<Record<string, string>> {
+    const token = await getAccessToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+}
 const MAX_SIZE = 50 * 1024 * 1024; // 50 MB
 
 export default function DocumentsPage() {
@@ -39,9 +55,10 @@ export default function DocumentsPage() {
     const [filterTicker, setFilterTicker] = useState('');
     const [filterType, setFilterType] = useState('');
     const [uploads, setUploads] = useState<UploadState[]>([]);
-    // PA-3: the file the viewer is showing. Only a PDF still held by this browser
-    // session can be opened until PA-2 keeps originals — ingest discards them.
+    // The PDF the viewer is showing: either still held by this session (PA-3) or
+    // fetched back from the documents bucket (PA-2).
     const [viewing, setViewing] = useState<{ name: string; data: Uint8Array } | null>(null);
+    const [viewNotice, setViewNotice] = useState<string | null>(null);
     const [isDragOver, setIsDragOver] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -56,7 +73,7 @@ export default function DocumentsPage() {
             if (filterType) params.set('filing_type', filterType);
             params.set('limit', '50');
 
-            const res = await fetch(`${GRAVITY_API}/v1/documents?${params}`);
+            const res = await fetch(`${GRAVITY_API}/v1/documents?${params}`, { headers: await authHeaders() });
             if (res.ok) {
                 const data = await res.json();
                 setDocuments(data.documents || []);
@@ -79,6 +96,7 @@ export default function DocumentsPage() {
 
             const res = await fetch(`${GRAVITY_API}/v1/documents/ingest`, {
                 method: 'POST',
+                headers: await authHeaders(),
                 body: form,
             });
 
@@ -100,7 +118,10 @@ export default function DocumentsPage() {
             }
 
             const result = await res.json();
-            setUploads(prev => prev.map((u, i) => i === index ? { ...u, progress: 'done', result } : u));
+            // Ingest succeeded; keeping the original is a second, separate step and
+            // its failure is reported beside the upload, never turned into an error.
+            const stored = result?.document_id ? await storeOriginalPdf(file, result.document_id) : undefined;
+            setUploads(prev => prev.map((u, i) => i === index ? { ...u, progress: 'done', result, stored } : u));
 
             // Refresh document list
             fetchDocuments();
@@ -211,6 +232,9 @@ export default function DocumentsPage() {
                                     {u.result?.chunk_count} chunks
                                 </span>
                             )}
+                            {u.progress === 'done' && u.stored && !u.stored.stored && u.file.type === 'application/pdf' && (
+                                <span className="text-xs text-yellow-400" title={u.stored.reason}>not kept for later viewing</span>
+                            )}
                             {u.progress === 'done' && u.file.type === 'application/pdf' && (
                                 <button
                                     onClick={async () => setViewing({ name: u.file.name, data: new Uint8Array(await u.file.arrayBuffer()) })}
@@ -268,11 +292,14 @@ export default function DocumentsPage() {
             </div>
 
             {/* Documents Table */}
+            {viewNotice && (
+                <p className="mb-3 text-xs text-yellow-400" role="status">{viewNotice}</p>
+            )}
             <div className="rounded-xl border border-white/[0.06] overflow-hidden">
                 <table className="w-full text-sm">
                     <thead>
                         <tr className="border-b border-white/[0.06] bg-white/[0.02]">
-                            {['Title', 'Ticker', 'Type', 'Date', 'Chunks', 'Status', 'Indexed'].map(h => (
+                            {['Title', 'Ticker', 'Type', 'Date', 'Chunks', 'Status', 'Indexed', ''].map(h => (
                                 <th key={h} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[#4A5568]">{h}</th>
                             ))}
                         </tr>
@@ -290,7 +317,7 @@ export default function DocumentsPage() {
                             ))
                         ) : documents.length === 0 ? (
                             <tr>
-                                <td colSpan={7} className="px-4 py-12 text-center text-[#4A5568]">
+                                <td colSpan={8} className="px-4 py-12 text-center text-[#4A5568]">
                                     {filterTicker || filterType
                                         ? 'No documents match your filters'
                                         : 'No documents ingested yet. Upload files above to get started.'}
@@ -319,6 +346,20 @@ export default function DocumentsPage() {
                                         </span>
                                     </td>
                                     <td className="px-4 py-3 text-[#4A5568] text-xs">{formatDate(doc.created_at)}</td>
+                                    <td className="px-4 py-3">
+                                        <button
+                                            onClick={async () => {
+                                                setViewNotice(null);
+                                                const data = await loadStoredPdf(doc.id);
+                                                if (data) setViewing({ name: doc.title || doc.id, data });
+                                                else setViewNotice(`No stored copy of "${doc.title || doc.id}" — documents uploaded before originals were kept can only be re-uploaded to view.`);
+                                            }}
+                                            className="flex items-center gap-1 px-2 py-1 text-xs text-[#00F0FF] hover:bg-white/10 rounded-lg transition-colors"
+                                            aria-label={`View ${doc.title || doc.id}`}
+                                        >
+                                            <Eye className="w-3.5 h-3.5" /> View
+                                        </button>
+                                    </td>
                                 </tr>
                             ))
                         )}

@@ -52,6 +52,12 @@ const env = (() => {
     return out;
 })();
 
+// Two dedicated probe accounts, created for PA-2 with the user's approval and stored
+// only in the git-ignored .env. They are NOT the Playwright e2e user: sharing one
+// would let a probe run leave highlights in the account the UI tests sign in as.
+const USER_A = { email: env.PA_PROBE_EMAIL_A ?? env.E2E_EMAIL, password: env.PA_PROBE_PASSWORD_A ?? env.E2E_PASSWORD };
+const USER_B = { email: env.PA_PROBE_EMAIL_B ?? env.E2E_EMAIL_2, password: env.PA_PROBE_PASSWORD_B ?? env.E2E_PASSWORD_2 };
+
 const ledger = readFileSync(LEDGER, 'utf8').replace(/\r\n/g, '\n');
 const taskClosed = (id) => new RegExp(`^- \\[x\\][^\\n]*\\b${id}\\b`, 'im').test(ledger);
 
@@ -104,12 +110,12 @@ async function rowsR2andR3file() {
         record('R3·file', false, 'bucket is public', 'R3file');
         return;
     }
-    if (!env.E2E_EMAIL || !env.E2E_PASSWORD) {
-        record('R2', false, 'no E2E_EMAIL/E2E_PASSWORD — round-trip unmeasured, and a bucket existing is not a pass');
+    if (!USER_A.email || !USER_A.password) {
+        record('R2', false, 'no probe user A — round-trip unmeasured, and a bucket existing is not a pass');
         record('R3·file', false, 'needs two signed-in users', 'R3file');
         return;
     }
-    const a = await signIn(env.E2E_EMAIL, env.E2E_PASSWORD);
+    const a = await signIn(USER_A.email, USER_A.password);
     const path = `${a.uid}/_probe-${Date.now()}.pdf`;
     const url = `${env.SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`;
     try {
@@ -119,10 +125,10 @@ async function rowsR2andR3file() {
         const got = Buffer.from(await down.arrayBuffer());
         record('R2', down.ok && sha(got) === sha(PROBE_BYTES), `owner round-trip ${down.status}, sha256 ${sha(got)} vs ${sha(PROBE_BYTES)}`);
 
-        if (!env.E2E_EMAIL_2 || !env.E2E_PASSWORD_2) {
-            record('R3·file', false, 'no E2E_EMAIL_2/E2E_PASSWORD_2 — isolation unproven', 'R3file');
+        if (!USER_B.email || !USER_B.password) {
+            record('R3·file', false, 'no probe user B — isolation unproven', 'R3file');
         } else {
-            const b = await signIn(env.E2E_EMAIL_2, env.E2E_PASSWORD_2);
+            const b = await signIn(USER_B.email, USER_B.password);
             const leak = await fetch(`${env.SUPABASE_URL}/storage/v1/object/authenticated/${BUCKET}/${path}`, { headers: asUser(b.token) });
             const bytes = leak.ok ? (await leak.arrayBuffer()).byteLength : 0;
             record('R3·file', !leak.ok && bytes === 0, `second user got HTTP ${leak.status}, ${bytes} bytes`, 'R3file');
@@ -137,15 +143,38 @@ async function rowsR2andR3file() {
 
 /** R3's annotation half — a second user reads the first user's highlights and gets 0 rows. */
 async function rowR3notes() {
-    if (!env.E2E_EMAIL || !env.E2E_EMAIL_2) {
+    if (!USER_A.email || !USER_B.email) {
         return record('R3·notes', false, 'needs two signed-in users', 'R3notes');
     }
-    const a = await signIn(env.E2E_EMAIL, env.E2E_PASSWORD);
-    const b = await signIn(env.E2E_EMAIL_2, env.E2E_PASSWORD_2);
-    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/document_annotations?user_id=eq.${a.uid}&select=id`, { headers: asUser(b.token) });
-    if (!res.ok) return record('R3·notes', false, `table not readable (${res.status}) — absent until PA-4`, 'R3notes');
-    const leaked = (await res.json()).length;
-    record('R3·notes', leaked === 0, `second user sees ${leaked} of the first user's annotations`, 'R3notes');
+    const a = await signIn(USER_A.email, USER_A.password);
+    const b = await signIn(USER_B.email, USER_B.password);
+    // Strengthened when the table landed: "B sees 0 of A's highlights" is vacuous if A
+    // has none, so A creates one first. B must then miss it both by owner and by id,
+    // and must fail to edit it — a policy that hid rows but allowed writes would leak
+    // through the back door.
+    const base = `${env.SUPABASE_URL}/rest/v1/document_annotations`;
+    const made = await fetch(base, {
+        method: 'POST',
+        headers: { ...asUser(a.token), 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify({ document_id: '_probe-isolation', page: 1, rects: [[1, 1, 2, 2]], quote: 'isolation probe' }),
+    });
+    if (!made.ok) return record('R3·notes', false, `table not writable by its owner (${made.status})`, 'R3notes');
+    const [row] = await made.json();
+    try {
+        const byOwner = await (await fetch(`${base}?user_id=eq.${a.uid}&select=id`, { headers: asUser(b.token) })).json();
+        const byId = await (await fetch(`${base}?id=eq.${row.id}&select=id`, { headers: asUser(b.token) })).json();
+        const edit = await fetch(`${base}?id=eq.${row.id}`, {
+            method: 'PATCH',
+            headers: { ...asUser(b.token), 'Content-Type': 'application/json', Prefer: 'return=representation' },
+            body: JSON.stringify({ note: 'written by another user' }),
+        });
+        const edited = edit.ok ? (await edit.json()).length : 0;
+        const leaked = byOwner.length + byId.length;
+        record('R3·notes', leaked === 0 && edited === 0,
+            `A's highlight exists; second user reads ${byOwner.length} by owner, ${byId.length} by id, edits ${edited}`, 'R3notes');
+    } finally {
+        await fetch(`${base}?id=eq.${row.id}`, { method: 'DELETE', headers: asUser(a.token) }).catch(() => {});
+    }
 }
 
 /** Find test files by name under src/, so a row arms itself the moment its test exists. */
@@ -191,10 +220,10 @@ async function rowR5() {
     if (files.length === 0) return record('R5', false, 'no annotation test yet');
     const v = runVitest(files);
     if (!v.ok) return record('R5', false, `${files.join(', ')} · ${v.summary}`);
-    if (!env.E2E_EMAIL || !env.E2E_PASSWORD) {
+    if (!USER_A.email || !USER_A.password) {
         return record('R5', false, `unit ${v.summary}, but no signed-in user — persistence unmeasured`);
     }
-    const a = await signIn(env.E2E_EMAIL, env.E2E_PASSWORD);
+    const a = await signIn(USER_A.email, USER_A.password);
     const rects = [[48, 776.29, 314.8, 792.49]];
     const base = `${env.SUPABASE_URL}/rest/v1/document_annotations`;
     const headers = { ...asUser(a.token), 'Content-Type': 'application/json', Prefer: 'return=representation' };
