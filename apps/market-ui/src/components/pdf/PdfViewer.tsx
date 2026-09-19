@@ -8,6 +8,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { layoutTextItems, type TextItemLike, type TextSpan } from './pdfTextLayout';
 import { resolveOutline, type OutlineDoc, type OutlineEntry } from './pdfOutline';
+import { pdfRectToScreen } from './pdfTextLayout';
+import {
+    HIGHLIGHT_FILL, highlightAt, selectionToPdfRects,
+    type Highlight, type HighlightColor, type HighlightDraft,
+} from './pdfHighlight';
 
 export interface PdfPageLike {
     getViewport(opts: { scale: number }): { width: number; height: number; transform: number[] };
@@ -40,13 +45,23 @@ interface Props {
     sidebar?: boolean;
     /** Injected in tests, where the Node build of pdf.js stands in for the browser one. */
     loadDocument?: LoadDocument;
+    /** PA-4: highlights to draw. Without `onCreateHighlight` the viewer is read-only. */
+    highlights?: Highlight[];
+    onCreateHighlight?: (draft: HighlightDraft) => void;
+    onUpdateNote?: (id: string, note: string | null) => void;
+    onDeleteHighlight?: (id: string) => void;
 }
+
+type HighlightHandlers = Pick<Props, 'onCreateHighlight' | 'onUpdateNote' | 'onDeleteHighlight'>;
 
 interface PageSize { pageNumber: number; width: number; height: number }
 
 const THUMB_SCALE = 0.2;
 
-export default function PdfViewer({ data, scale = 1.5, sidebar = true, loadDocument = loadWithPdfjs }: Props) {
+export default function PdfViewer({
+    data, scale = 1.5, sidebar = true, loadDocument = loadWithPdfjs,
+    highlights = [], onCreateHighlight, onUpdateNote, onDeleteHighlight,
+}: Props) {
     const [doc, setDoc] = useState<PdfDocLike | null>(null);
     const [sizes, setSizes] = useState<PageSize[]>([]);
     const [outline, setOutline] = useState<OutlineEntry[]>([]);
@@ -111,7 +126,16 @@ export default function PdfViewer({ data, scale = 1.5, sidebar = true, loadDocum
                 </aside>
             )}
             <div ref={pagesRef} className="flex-1 overflow-auto py-4">
-                {sizes.map(size => <PdfPage key={size.pageNumber} doc={doc} scale={scale} {...size} />)}
+                {sizes.map(size => (
+                    <PdfPage
+                        key={size.pageNumber}
+                        doc={doc}
+                        scale={scale}
+                        {...size}
+                        highlights={highlights.filter(h => h.page === size.pageNumber)}
+                        handlers={{ onCreateHighlight, onUpdateNote, onDeleteHighlight }}
+                    />
+                ))}
             </div>
         </div>
     );
@@ -167,12 +191,29 @@ function measure(text: string, fontSize: number): number | null {
     return measureCtx.measureText(text).width || null;
 }
 
-function PdfPage({ doc, pageNumber, width, height, scale }: PageSize & { doc: PdfDocLike; scale: number }) {
+const COLORS: HighlightColor[] = ['yellow', 'green', 'blue', 'pink'];
+
+interface PageProps extends PageSize {
+    doc: PdfDocLike;
+    scale: number;
+    highlights: Highlight[];
+    handlers: HighlightHandlers;
+}
+
+interface PendingSelection { rects: HighlightDraft['rects']; quote: string; x: number; y: number }
+
+function PdfPage({ doc, pageNumber, width, height, scale, highlights, handlers }: PageProps) {
     const boxRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     // No IntersectionObserver (jsdom, very old browsers): render every page at once.
     const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
     const [spans, setSpans] = useState<TextSpan[] | null>(null);
+    // The page's points -> pixels matrix. Highlights are stored in points and can only
+    // be drawn, or created, once this is known.
+    const [transform, setTransform] = useState<number[] | null>(null);
+    const [pending, setPending] = useState<PendingSelection | null>(null);
+    const [openId, setOpenId] = useState<string | null>(null);
+    const editable = !!handlers.onCreateHighlight;
 
     useEffect(() => {
         if (visible || !boxRef.current) return;
@@ -189,6 +230,7 @@ function PdfPage({ doc, pageNumber, width, height, scale }: PageSize & { doc: Pd
         (async () => {
             const page = await doc.getPage(pageNumber);
             const viewport = page.getViewport({ scale });
+            if (!cancelled) setTransform(viewport.transform);
             let ctx: CanvasRenderingContext2D | null = null;
             try { ctx = canvasRef.current?.getContext('2d') ?? null; } catch { ctx = null; }
             if (ctx && page.render) await page.render({ canvasContext: ctx, viewport }).promise;
@@ -198,9 +240,69 @@ function PdfPage({ doc, pageNumber, width, height, scale }: PageSize & { doc: Pd
         return () => { cancelled = true; };
     }, [visible, doc, pageNumber, scale]);
 
+    // A finished selection on this page offers "highlight in <colour>". Only the
+    // rectangles that fall on this page count, so a drag across two pages highlights
+    // what lies on the page where the mouse was released.
+    const onMouseUp = () => {
+        if (!editable || !transform || !boxRef.current) return;
+        const sel = window.getSelection();
+        const quote = sel?.toString().trim() ?? '';
+        if (!sel || sel.isCollapsed || !quote || sel.rangeCount === 0) return;
+        const box = boxRef.current.getBoundingClientRect();
+        const onPage = Array.from(sel.getRangeAt(0).getClientRects()).filter(r => {
+            const cx = r.left + r.width / 2;
+            const cy = r.top + r.height / 2;
+            return cx >= box.left && cx <= box.right && cy >= box.top && cy <= box.bottom;
+        });
+        const rects = selectionToPdfRects(onPage, box, transform);
+        if (rects.length === 0) return;
+        const last = onPage[onPage.length - 1];
+        setOpenId(null);
+        setPending({ rects, quote: quote.slice(0, 5000), x: last.right - box.left, y: last.bottom - box.top });
+    };
+
+    // A plain click on a highlight opens its note.
+    const onClick = (e: React.MouseEvent) => {
+        if (!transform || !boxRef.current || pending) return;
+        if (window.getSelection()?.toString()) return;
+        const box = boxRef.current.getBoundingClientRect();
+        const hit = highlightAt(highlights, e.clientX - box.left, e.clientY - box.top, transform);
+        setOpenId(hit?.id ?? null);
+    };
+
+    const create = (color: HighlightColor) => {
+        if (!pending) return;
+        handlers.onCreateHighlight?.({ page: pageNumber, rects: pending.rects, quote: pending.quote, color, note: null });
+        window.getSelection()?.removeAllRanges();
+        setPending(null);
+    };
+
+    const open = highlights.find(h => h.id === openId) ?? null;
+
     return (
-        <div ref={boxRef} data-page={pageNumber} className="relative mx-auto mb-4 bg-white shadow-lg" style={{ width, height }}>
+        <div
+            ref={boxRef}
+            data-page={pageNumber}
+            className="relative mx-auto mb-4 bg-white shadow-lg"
+            style={{ width, height }}
+            onMouseUp={onMouseUp}
+            onClick={onClick}
+        >
             <canvas ref={canvasRef} width={width} height={height} className="absolute inset-0" />
+            {/* Between the picture and the text, so the text stays selectable on top. */}
+            <div data-highlight-layer className="absolute inset-0 pointer-events-none mix-blend-multiply">
+                {transform && highlights.flatMap(h => h.rects.map((rect, i) => {
+                    const r = pdfRectToScreen(transform, rect);
+                    return (
+                        <div
+                            key={`${h.id}-${i}`}
+                            data-highlight={h.id}
+                            className="absolute rounded-sm"
+                            style={{ left: r.left, top: r.top, width: r.width, height: r.height, background: HIGHLIGHT_FILL[h.color] }}
+                        />
+                    );
+                }))}
+            </div>
             <div data-text-layer className="absolute inset-0 overflow-hidden leading-none selection:bg-cyan-400/40">
                 {spans?.map((s, i) => {
                     const natural = measure(s.text, s.fontSize);
@@ -222,6 +324,80 @@ function PdfPage({ doc, pageNumber, width, height, scale }: PageSize & { doc: Pd
                         </span>
                     );
                 })}
+            </div>
+
+            {pending && (
+                <div
+                    data-highlight-menu
+                    className="absolute z-10 flex items-center gap-1 rounded-lg border border-white/10 bg-[#0B0F17] px-2 py-1 shadow-xl"
+                    style={{ left: Math.min(pending.x, width - 170), top: pending.y + 6 }}
+                    onMouseUp={e => e.stopPropagation()}
+                    onClick={e => e.stopPropagation()}
+                >
+                    <span className="pr-1 text-[11px] text-[#A7B0C8]">Highlight</span>
+                    {COLORS.map(c => (
+                        <button
+                            key={c}
+                            data-color={c}
+                            aria-label={`Highlight ${c}`}
+                            onClick={() => create(c)}
+                            className="h-4 w-4 rounded-full border border-white/30"
+                            style={{ background: HIGHLIGHT_FILL[c].replace('0.35', '0.9') }}
+                        />
+                    ))}
+                    <button aria-label="Cancel" onClick={() => setPending(null)} className="pl-1 text-[11px] text-[#4A5568] hover:text-white">×</button>
+                </div>
+            )}
+
+            {open && transform && (
+                <NoteEditor
+                    key={open.id}
+                    highlight={open}
+                    anchor={pdfRectToScreen(transform, open.rects[open.rects.length - 1])}
+                    pageWidth={width}
+                    onSave={note => { handlers.onUpdateNote?.(open.id, note); setOpenId(null); }}
+                    onDelete={() => { handlers.onDeleteHighlight?.(open.id); setOpenId(null); }}
+                    onClose={() => setOpenId(null)}
+                />
+            )}
+        </div>
+    );
+}
+
+function NoteEditor({ highlight, anchor, pageWidth, onSave, onDelete, onClose }: {
+    highlight: Highlight;
+    anchor: { left: number; top: number; width: number; height: number };
+    pageWidth: number;
+    onSave: (note: string | null) => void;
+    onDelete: () => void;
+    onClose: () => void;
+}) {
+    const [note, setNote] = useState(highlight.note ?? '');
+    return (
+        <div
+            data-note-editor={highlight.id}
+            role="dialog"
+            aria-label="Highlight note"
+            className="absolute z-10 w-64 rounded-lg border border-white/10 bg-[#0B0F17] p-2 shadow-xl"
+            style={{ left: Math.min(anchor.left, pageWidth - 264), top: anchor.top + anchor.height + 6 }}
+            onMouseUp={e => e.stopPropagation()}
+            onClick={e => e.stopPropagation()}
+        >
+            <p className="mb-1 line-clamp-2 text-[11px] italic text-[#A7B0C8]">&ldquo;{highlight.quote}&rdquo;</p>
+            <textarea
+                value={note}
+                onChange={e => setNote(e.target.value)}
+                rows={3}
+                maxLength={5000}
+                placeholder="Add a note…"
+                className="w-full resize-none rounded border border-white/10 bg-black/40 p-1.5 text-xs text-white outline-none focus:border-[#00F0FF]/50"
+            />
+            <div className="mt-1 flex items-center justify-between">
+                <button onClick={onDelete} className="text-[11px] text-red-400 hover:text-red-300">Delete highlight</button>
+                <div className="flex gap-2">
+                    <button onClick={onClose} className="text-[11px] text-[#4A5568] hover:text-white">Cancel</button>
+                    <button onClick={() => onSave(note)} className="rounded bg-[#00F0FF]/20 px-2 py-0.5 text-[11px] text-[#00F0FF] hover:bg-[#00F0FF]/30">Save note</button>
+                </div>
             </div>
         </div>
     );

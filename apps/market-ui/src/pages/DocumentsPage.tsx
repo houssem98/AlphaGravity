@@ -9,6 +9,7 @@ import {
 import { parsePlanLimit, type PlanLimit } from '../services/billing';
 import PlanLimitNotice from '../components/billing/PlanLimitNotice';
 import PdfViewer from '../components/pdf/PdfViewer';
+import AnnotatedPdfViewer from '../components/pdf/AnnotatedPdfViewer';
 import { getAccessToken } from '../services/supabase';
 import { storeOriginalPdf, loadStoredPdf, type StoreResult } from '../services/documentStore';
 
@@ -57,7 +58,8 @@ export default function DocumentsPage() {
     const [uploads, setUploads] = useState<UploadState[]>([]);
     // The PDF the viewer is showing: either still held by this session (PA-3) or
     // fetched back from the documents bucket (PA-2).
-    const [viewing, setViewing] = useState<{ name: string; data: Uint8Array } | null>(null);
+    // documentId is known for anything ingested, and it is what highlights hang off (PA-4).
+    const [viewing, setViewing] = useState<{ name: string; data: Uint8Array; documentId?: string } | null>(null);
     const [viewNotice, setViewNotice] = useState<string | null>(null);
     const [isDragOver, setIsDragOver] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -237,7 +239,7 @@ export default function DocumentsPage() {
                             )}
                             {u.progress === 'done' && u.file.type === 'application/pdf' && (
                                 <button
-                                    onClick={async () => setViewing({ name: u.file.name, data: new Uint8Array(await u.file.arrayBuffer()) })}
+                                    onClick={async () => setViewing({ name: u.file.name, data: new Uint8Array(await u.file.arrayBuffer()), documentId: u.result?.document_id })}
                                     className="flex items-center gap-1 px-2 py-1 text-xs text-[#00F0FF] hover:bg-white/10 rounded-lg transition-colors"
                                 >
                                     <Eye className="w-3.5 h-3.5" /> View
@@ -351,7 +353,7 @@ export default function DocumentsPage() {
                                             onClick={async () => {
                                                 setViewNotice(null);
                                                 const data = await loadStoredPdf(doc.id);
-                                                if (data) setViewing({ name: doc.title || doc.id, data });
+                                                if (data) setViewing({ name: doc.title || doc.id, data, documentId: doc.id });
                                                 else setViewNotice(`No stored copy of "${doc.title || doc.id}" — documents uploaded before originals were kept can only be re-uploaded to view.`);
                                             }}
                                             className="flex items-center gap-1 px-2 py-1 text-xs text-[#00F0FF] hover:bg-white/10 rounded-lg transition-colors"
@@ -378,7 +380,9 @@ export default function DocumentsPage() {
                     </div>
                     {/* The viewer scrolls its sidebar and its pages separately. */}
                     <div className="flex-1 overflow-hidden">
-                        <PdfViewer data={viewing.data} />
+                        {viewing.documentId
+                            ? <AnnotatedPdfViewer documentId={viewing.documentId} data={viewing.data} />
+                            : <PdfViewer data={viewing.data} />}
                     </div>
                 </div>
             )}
