@@ -93,6 +93,38 @@ describe('PdfViewer highlights · R5', () => {
         expect(host.querySelector('[data-note-editor]')).toBeNull();
     }, 30_000);
 
+    it('keeps the note editor open until the save is confirmed, and keeps the text if it is refused', async () => {
+        // PA-6's browser test found this: the editor closed on click, a reload then
+        // aborted the save in flight, and the note was lost with nothing said.
+        let settle!: (ok: boolean) => void;
+        const onUpdateNote = vi.fn(() => new Promise<void>((resolve, reject) => {
+            settle = ok => (ok ? resolve() : reject(new Error('refused')));
+        }));
+        await render(createElement(PdfViewer, { data: FIXTURE, loadDocument: nodeLoader, highlights: [HEADING], onCreateHighlight: vi.fn(), onUpdateNote }));
+        await until(() => !!overlay());
+
+        const save = async () => {
+            await clickAt(page1(), 100, 85);
+            const editor = host.querySelector('[data-note-editor="h1"]')!;
+            await act(async () => { [...editor.querySelectorAll('button')].find(b => b.textContent === 'Save note')!.click(); });
+        };
+
+        await save();
+        // In flight: still open, and says so.
+        expect(host.querySelector('[data-note-editor]')).not.toBeNull();
+        expect(host.querySelector('[data-note-editor]')!.textContent).toContain('Saving…');
+        await act(async () => { settle(false); });
+        // Refused: still open, typed text intact, buttons usable again.
+        expect(host.querySelector('[data-note-editor] textarea')!.getAttribute('maxlength')).toBe('5000');
+        expect(host.querySelector('[data-note-editor]')!.textContent).toContain('Save note');
+
+        await act(async () => { [...host.querySelectorAll('[data-note-editor] button')].find(b => b.textContent === 'Save note')!.click(); });
+        await act(async () => { settle(true); });
+        // Confirmed: now it closes.
+        expect(host.querySelector('[data-note-editor]')).toBeNull();
+        expect(onUpdateNote).toHaveBeenCalledTimes(2);
+    }, 30_000);
+
     it('deletes from the note editor, and a click on empty page opens nothing', async () => {
         const onDeleteHighlight = vi.fn();
         await render(createElement(PdfViewer, { data: FIXTURE, loadDocument: nodeLoader, highlights: [HEADING], onCreateHighlight: vi.fn(), onDeleteHighlight }));

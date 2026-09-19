@@ -47,9 +47,12 @@ interface Props {
     loadDocument?: LoadDocument;
     /** PA-4: highlights to draw. Without `onCreateHighlight` the viewer is read-only. */
     highlights?: Highlight[];
-    onCreateHighlight?: (draft: HighlightDraft) => void;
-    onUpdateNote?: (id: string, note: string | null) => void;
-    onDeleteHighlight?: (id: string) => void;
+    // Each may return a promise. The note editor waits for it and closes only once it
+    // resolves: closing on click let a reload abort the save in flight, and the note
+    // was lost without a word (found by PA-6's browser test). A rejection keeps it open.
+    onCreateHighlight?: (draft: HighlightDraft) => Promise<void> | void;
+    onUpdateNote?: (id: string, note: string | null) => Promise<void> | void;
+    onDeleteHighlight?: (id: string) => Promise<void> | void;
 }
 
 type HighlightHandlers = Pick<Props, 'onCreateHighlight' | 'onUpdateNote' | 'onDeleteHighlight'>;
@@ -272,7 +275,9 @@ function PdfPage({ doc, pageNumber, width, height, scale, highlights, handlers }
 
     const create = (color: HighlightColor) => {
         if (!pending) return;
-        handlers.onCreateHighlight?.({ page: pageNumber, rects: pending.rects, quote: pending.quote, color, note: null });
+        // The wrapper draws the highlight only once the database confirms it, and says
+        // why if it refuses; nothing more to do here than not leave the rejection unhandled.
+        void Promise.resolve(handlers.onCreateHighlight?.({ page: pageNumber, rects: pending.rects, quote: pending.quote, color, note: null })).catch(() => {});
         window.getSelection()?.removeAllRanges();
         setPending(null);
     };
@@ -355,8 +360,8 @@ function PdfPage({ doc, pageNumber, width, height, scale, highlights, handlers }
                     highlight={open}
                     anchor={pdfRectToScreen(transform, open.rects[open.rects.length - 1])}
                     pageWidth={width}
-                    onSave={note => { handlers.onUpdateNote?.(open.id, note); setOpenId(null); }}
-                    onDelete={() => { handlers.onDeleteHighlight?.(open.id); setOpenId(null); }}
+                    onSave={async note => { await handlers.onUpdateNote?.(open.id, note); setOpenId(null); }}
+                    onDelete={async () => { await handlers.onDeleteHighlight?.(open.id); setOpenId(null); }}
                     onClose={() => setOpenId(null)}
                 />
             )}
@@ -368,11 +373,18 @@ function NoteEditor({ highlight, anchor, pageWidth, onSave, onDelete, onClose }:
     highlight: Highlight;
     anchor: { left: number; top: number; width: number; height: number };
     pageWidth: number;
-    onSave: (note: string | null) => void;
-    onDelete: () => void;
+    onSave: (note: string | null) => Promise<void>;
+    onDelete: () => Promise<void>;
     onClose: () => void;
 }) {
     const [note, setNote] = useState(highlight.note ?? '');
+    const [busy, setBusy] = useState<null | 'saving' | 'deleting'>(null);
+    // Stays open until the database answers; on a refusal the wrapper shows the reason
+    // and the editor keeps the typed note so nothing is lost.
+    const attempt = async (kind: 'saving' | 'deleting', action: () => Promise<void>) => {
+        setBusy(kind);
+        try { await action(); } catch { /* reported by the wrapper; stay open */ } finally { setBusy(null); }
+    };
     return (
         <div
             data-note-editor={highlight.id}
@@ -393,10 +405,10 @@ function NoteEditor({ highlight, anchor, pageWidth, onSave, onDelete, onClose }:
                 className="w-full resize-none rounded border border-white/10 bg-black/40 p-1.5 text-xs text-white outline-none focus:border-[#00F0FF]/50"
             />
             <div className="mt-1 flex items-center justify-between">
-                <button onClick={onDelete} className="text-[11px] text-red-400 hover:text-red-300">Delete highlight</button>
+                <button onClick={() => attempt('deleting', onDelete)} disabled={!!busy} className="text-[11px] text-red-400 hover:text-red-300 disabled:opacity-50">{busy === 'deleting' ? 'Deleting…' : 'Delete highlight'}</button>
                 <div className="flex gap-2">
                     <button onClick={onClose} className="text-[11px] text-[#4A5568] hover:text-white">Cancel</button>
-                    <button onClick={() => onSave(note)} className="rounded bg-[#00F0FF]/20 px-2 py-0.5 text-[11px] text-[#00F0FF] hover:bg-[#00F0FF]/30">Save note</button>
+                    <button onClick={() => attempt('saving', () => onSave(note))} disabled={!!busy} className="rounded bg-[#00F0FF]/20 px-2 py-0.5 text-[11px] text-[#00F0FF] hover:bg-[#00F0FF]/30 disabled:opacity-50">{busy === 'saving' ? 'Saving…' : 'Save note'}</button>
                 </div>
             </div>
         </div>

@@ -35,7 +35,13 @@ export default function AnnotatedPdfViewer({ documentId, data, annotationStore =
 
     const run = useCallback(async (what: string, action: () => Promise<void>) => {
         setProblem(null);
-        try { await action(); } catch (err) { setProblem(`${what} failed: ${err instanceof Error ? err.message : String(err)}`); }
+        try {
+            await action();
+        } catch (err) {
+            setProblem(`${what} failed: ${err instanceof Error ? err.message : String(err)}`);
+            // Rethrown so the note editor stays open with the user's text still in it.
+            throw err;
+        }
     }, []);
 
     const onCreateHighlight = (draft: HighlightDraft) => run('Saving the highlight', async () => {
