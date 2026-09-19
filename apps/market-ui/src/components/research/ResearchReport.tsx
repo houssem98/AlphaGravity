@@ -11,7 +11,7 @@ import {
     Sparkles, TrendingUp, TrendingDown, Minus,
     Clock, Database, Calendar, Shield,
     Brain, HelpCircle, Headphones, FileText, X,
-    Table2, Pencil, Undo2, Redo2,
+    Table2, Pencil, Undo2, Redo2, Save,
 } from 'lucide-react';
 import {
     buildDCFWorkbook,
@@ -26,6 +26,7 @@ import BlockEditor from './BlockEditor';
 import DiagramView from './DiagramView';
 import { ExhibitStrip } from './ExhibitChart';
 import { startHistory, recordEdit, undoEdit, redoEdit } from '../../services/reportBlocks';
+import { supabase } from '../../services/supabase';
 import { extractExhibits, exhibitValueViolations } from '../../services/exhibitExtract';
 
 interface Props {
@@ -251,6 +252,34 @@ export default function ResearchReport({ report: original, instant, onClose }: P
         setHistory(startHistory(original.markdown));
     }
     const [editMode, setEditMode] = useState(false);
+    /* RE-7 — research_reports lets a viewer INSERT and SELECT their own rows but
+       not UPDATE them, so an edit is saved as a new row and the original row is
+       never touched. */
+    const [saveState, setSaveState] = useState<'idle' | 'saving' | 'failed'>('idle');
+    const [savedMarkdown, setSavedMarkdown] = useState<string | null>(null);
+    const saveVersion = async () => {
+        setSaveState('saving');
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session) throw new Error('not signed in');
+            const markdown = history.present;
+            const { error } = await supabase.from('research_reports').insert({
+                user_id: session.user.id,
+                query: original.query,
+                title: `${original.title.replace(/ \(edited\)$/, '')} (edited)`,
+                summary: original.summary || '',
+                markdown,
+                citations: original.citations,
+                sources_analyzed: original.metadata.sourcesAnalyzed,
+                read_time: original.metadata.estimatedReadTime,
+            });
+            if (error) throw error;
+            setSavedMarkdown(markdown);
+            setSaveState('idle');
+        } catch {
+            setSaveState('failed');
+        }
+    };
     const report = useMemo(() => ({ ...original, markdown: history.present }), [original, history.present]);
 
     const [revealedChars, setRevealedChars] = useState(instant ? report.markdown.length : 0);
@@ -924,6 +953,18 @@ export default function ResearchReport({ report: original, instant, onClose }: P
                             <Icon className="w-3.5 h-3.5" />
                         </button>
                     ))}
+                    {editMode && (
+                        <button onClick={saveVersion}
+                            disabled={saveState === 'saving' || history.present === original.markdown || history.present === savedMarkdown}
+                            title="Saves the edited report as a new entry in your history; the original stays as it was"
+                            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] transition-colors hover:bg-white/[0.06] disabled:opacity-40"
+                            style={{ color: saveState === 'failed' ? '#F87171' : '#10B981' }}>
+                            <Save className="w-3.5 h-3.5" />
+                            {saveState === 'saving' ? 'Saving…'
+                                : history.present === savedMarkdown ? 'Saved as new version'
+                                : saveState === 'failed' ? 'Save failed — retry' : 'Save'}
+                        </button>
+                    )}
 
                     {/* Share & Export dropdown */}
                     <div className="relative">
