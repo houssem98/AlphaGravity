@@ -17,6 +17,7 @@ import {
 } from '../../services/reportQaGates';
 import { tierOf } from '../../services/tavilyService';
 import { computeColumnFlex, type DesignSpec, type TableDesign } from '../../services/pdfDesigner';
+import { readDiagram, type Diagram } from '../../services/editorGuards';
 
 Font.registerHyphenationCallback(word => [word]);
 
@@ -693,6 +694,12 @@ function RenderBlocks({ blocks, bodyStyle = {}, tableTheme }: {
                     case 'hr': return (
                         <View key={i} style={{ height: 1, backgroundColor: C.gray100, marginVertical: 12 }} />
                     );
+                    case 'diagram': {
+                        const read = readDiagram(block.content.trim());
+                        return read.ok
+                            ? <PdfDiagram key={i} d={read.diagram} />
+                            : <Text key={i} style={{ fontSize: 8, color: C.gray500, marginVertical: 6 }}>Diagram could not be read ({read.reason}).</Text>;
+                    }
                     // P0-7: rows never split across pages (wrap={false} +
                     // minPresenceAhead), cells go through the inline parser,
                     // columns auto-size by content class. Design loop controls
@@ -739,6 +746,39 @@ function RenderBlocks({ blocks, bodyStyle = {}, tableTheme }: {
                 }
             })}
         </>
+    );
+}
+
+/* ── Diagram (RE-6) — plain Views; every string is drawn as Text ── */
+function PdfDiagram({ d }: { d: Diagram }) {
+    const boxed = d.type === 'key-figures' || d.type === 'comparison';
+    return (
+        <View style={{ marginVertical: 10, padding: 10, borderRadius: 4, borderWidth: 1, borderColor: C.gray100 }} wrap={false}>
+            <Text style={{ fontSize: 8, fontWeight: 700, color: C.gray600, marginBottom: 8, textTransform: 'uppercase' }}>{d.title}</Text>
+            {boxed ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                    {d.items.map((it, i) => (
+                        <View key={i} style={{ width: '31%', marginRight: '2%', marginBottom: 6, padding: 6, backgroundColor: C.gray50, borderRadius: 3 }}>
+                            {it.value ? <Text style={{ fontSize: 12, fontWeight: 700, color: C.blue }}>{it.value}</Text> : null}
+                            <Text style={{ fontSize: 8, fontWeight: 700, color: C.gray600, marginTop: 2 }}>{it.label}</Text>
+                            {it.detail ? <Text style={{ fontSize: 7, color: C.gray500, marginTop: 2 }}>{it.detail}</Text> : null}
+                        </View>
+                    ))}
+                </View>
+            ) : (
+                d.items.map((it, i) => (
+                    <View key={i} style={{ flexDirection: 'row', marginBottom: 5 }}>
+                        <Text style={{ width: 16, fontSize: 8, fontWeight: 700, color: C.blue }}>{d.type === 'process' ? `${i + 1}.` : '•'}</Text>
+                        <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 8.5, fontWeight: 700, color: C.gray600 }}>
+                                {it.label}{it.value ? `  ${it.value}` : ''}
+                            </Text>
+                            {it.detail ? <Text style={{ fontSize: 7.5, color: C.gray500, marginTop: 1 }}>{it.detail}</Text> : null}
+                        </View>
+                    </View>
+                ))
+            )}
+        </View>
     );
 }
 

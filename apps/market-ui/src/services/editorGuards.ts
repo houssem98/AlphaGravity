@@ -60,3 +60,65 @@ export function chartGuard(section: string, table: string): GuardResult {
     if (violations.length) return reject(violations[0]);
     return { ok: true };
 }
+
+// ─── Diagrams (RE-6) ────────────────────────────────────────────────────────
+// A diagram is data for one of our own components, never markup: a fixed type,
+// a title, and 1–12 items of plain strings. Stored in the markdown as a fenced
+// `diagram` block holding exactly this JSON.
+
+export const DIAGRAM_TYPES = ['timeline', 'comparison', 'process', 'key-figures'] as const;
+export type DiagramType = typeof DIAGRAM_TYPES[number];
+export interface DiagramItem { label: string; value?: string; detail?: string }
+export interface Diagram { type: DiagramType; title: string; items: DiagramItem[] }
+export type DiagramResult = { ok: true; diagram: Diagram } | { ok: false; reason: string };
+
+const MAX_ITEMS = 12;
+const MAX_CHARS = 200;
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Schema only — what the renderers use on a stored block. */
+export function readDiagram(text: string): DiagramResult {
+    let data: unknown;
+    try { data = JSON.parse(text); } catch { return { ok: false, reason: 'the diagram is not valid JSON' }; }
+    if (!isPlainObject(data)) return { ok: false, reason: 'the diagram is not a JSON object' };
+    const extra = Object.keys(data).filter(k => !['type', 'title', 'items'].includes(k));
+    if (extra.length) return { ok: false, reason: `unknown keys: ${extra.join(', ')}` };
+    if (!DIAGRAM_TYPES.includes(data.type as DiagramType)) return { ok: false, reason: `unknown diagram type: ${String(data.type)}` };
+    if (typeof data.title !== 'string' || !data.title.trim()) return { ok: false, reason: 'the diagram has no title' };
+    const items = data.items;
+    if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS) {
+        return { ok: false, reason: `a diagram needs 1 to ${MAX_ITEMS} items` };
+    }
+    const strings: string[] = [data.title];
+    for (const item of items) {
+        if (!isPlainObject(item)) return { ok: false, reason: 'an item is not an object' };
+        const bad = Object.keys(item).filter(k => !['label', 'value', 'detail'].includes(k));
+        if (bad.length) return { ok: false, reason: `unknown item keys: ${bad.join(', ')}` };
+        if (typeof item.label !== 'string' || !item.label.trim()) return { ok: false, reason: 'an item has no label' };
+        for (const k of ['label', 'value', 'detail'] as const) {
+            if (item[k] === undefined) continue;
+            if (typeof item[k] !== 'string') return { ok: false, reason: `item ${k} is not text` };
+            strings.push(item[k] as string);
+        }
+    }
+    if (strings.some(s => s.length > MAX_CHARS)) return { ok: false, reason: `a diagram string is longer than ${MAX_CHARS} characters` };
+    if (strings.some(s => MARKUP.test(s))) return { ok: false, reason: 'the diagram contains markup' };
+    return { ok: true, diagram: data as unknown as Diagram };
+}
+
+/** A model's reply for a section: the schema, plus no number the section does not state. */
+export function parseDiagram(json: string, source: string): DiagramResult {
+    // One wrapping ```json fence is transport, not content; nothing inside is changed.
+    const body = json.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, '$1');
+    const read = readDiagram(body);
+    if (!read.ok) return read;
+    const { title, items } = read.diagram;
+    const text = [title, ...items.flatMap(i => [i.label, i.value ?? '', i.detail ?? ''])].join(' ');
+    const known = new Set(numbersIn(source));
+    const invented = [...new Set(numbersIn(text).filter(n => !known.has(n)))];
+    if (invented.length) return { ok: false, reason: `numbers not in the section: ${invented.join(', ')}` };
+    return read;
+}
+
+export const diagramFence = (d: Diagram): string => `\`\`\`diagram\n${JSON.stringify(d)}\n\`\`\``;

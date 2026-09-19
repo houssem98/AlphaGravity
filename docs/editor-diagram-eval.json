@@ -1,0 +1,86 @@
+{
+  "ranAt": "2026-09-19T08:25:27.961Z",
+  "model": "deepseek-chat",
+  "calls": 10,
+  "accepted": 10,
+  "rejected": 0,
+  "types": {
+    "key-figures": 7,
+    "timeline": 1,
+    "comparison": 2
+  },
+  "usd": 0.0062,
+  "command": "RUN_EDITOR_AI=diagrams npx vitest run eval/editorAi.live.test.ts",
+  "outcomes": [
+    {
+      "file": "baseline-company-aapl.md",
+      "ok": true,
+      "type": "key-figures",
+      "reason": "",
+      "reply": "{\"type\": \"key-figures\", \"title\": \"Apple Services Segment: Key Figures and Regulatory Risk\", \"items\": [{\"label\": \"FY2023 Services Revenue\", \"value\": \"$85 billion\", \"detail\": \"approximately 22% of total revenue\"}, {\"label\": \"Services Gross Margin\", \"value\": \"71.5%\"}, {\"label\": \"Projected Margin Compression\", \"value\": \"500–800 basis points\", \"detail\": \"severe structural remedy scenario\"}, {\"label\": \"Potential Revenue Loss\", \"value\": \"$8–12 billion\", \"detail\": \"severe structural remedy scenario\"}, {\"label\": \"EU Fine\", \"value\": \"€1.84 billion\", \"detail\": \"anti-steering practices in music streaming\"}, {\"label\": \"Profit Impact per Commission Point\", \"value\": \"$1.1 billion\", \"detail\": \"per 1 percentage point reduction in blended commission rate\"}, {\"label\": \"Severe Scenario Probability\", \"value\": \"35%\"}, {\"label\": \"Moderate Scenario Probability\", \"value\": \"45%\", \"detail\": \"200–400 bps compression, $3–6 billion revenue loss\"}]}"
+    },
+    {
+      "file": "baseline-company-aapl.md",
+      "ok": true,
+      "type": "key-figures",
+      "reason": "",
+      "reply": "{\"type\": \"key-figures\", \"title\": \"Apple Services: Financial Performance\", \"items\": [{\"label\": \"Services Revenue\", \"value\": \"~$85 Bn\", \"detail\": \"FY2023 est.\"}, {\"label\": \"Services Gross Margin\", \"value\": \"71.5%\", \"detail\": \"FY2023 est.\"}, {\"label\": \"Services Revenue as % of Total Revenue\", \"value\": \"~22%\", \"detail\": \"FY2023 est.\"}, {\"label\": \"Paid Subscriptions Count\", \"value\": \">1 Bn\", \"detail\": \"FY2023 est.\"}, {\"label\": \"Advertising Revenue (Search Ads)\", \"value\": \"$6.8 Bn\", \"detail\": \"FY2023 est.\"}, {\"label\": \"Content Licensing Revenue (TV+/Music)\", \"value\": \"$12.3 Bn\", \"detail\": \"FY2023 est.\"}, {\"label\": \"Effective Blended App Store Commission\", \"value\": \"~27%\", \"detail\": \"FY2023 est.\"}, {\"label\": \"EU Regulatory Fine Paid (Music Streaming)\", \"value\": \"€1.84 Bn\", \"detail\": \"March 2024\"}]}"
+    },
+    {
+      "file": "baseline-company-nvda.md",
+      "ok": true,
+      "type": "key-figures",
+      "reason": "",
+      "reply": "{\"type\": \"key-figures\", \"title\": \"FY2025 DC Revenue and FY2026 Outlook\", \"items\": [{\"label\": \"FY2025 DC Revenue\", \"value\": \"$130.5B\", \"detail\": \"Reported for FY2025 (January year-end)\"}, {\"label\": \"FY2026 DC Revenue Growth\", \"value\": \"approximately 15–23%\", \"detail\": \"Estimated year-over-year growth\"}, {\"label\": \"FY2026 DC Revenue Range\", \"value\": \"$150B–$160B\", \"detail\": \"Our FY2026 outlook\"}, {\"label\": \"FY2025 DC Revenue Growth\", \"value\": \"+142%\", \"detail\": \"Growth in FY2025, decelerating in FY2026\"}, {\"label\": \"Street Consensus Range\", \"value\": \"$140B–$150B\", \"detail\": \"Viewed as too conservative\"}, {\"label\": \"Blackwell Blended ASP\", \"value\": \"$30K–$40K\", \"detail\": \"50–100% premium over Hopper\"}, {\"label\": \"Hopper H100 ASP\", \"value\": \"$15K–$20K\", \"detail\": \"Prior-generation ASP\"}, {\"label\": \"Hyperscaler Capex 2025\", \"value\": \"$230–$250B\", \"detail\": \"Combined, up ~40% year-over-year\"}]}"
+    },
+    {
+      "file": "baseline-company-nvda.md",
+      "ok": true,
+      "type": "key-figures",
+      "reason": "",
+      "reply": "{\"type\": \"key-figures\", \"title\": \"Nvidia Data Center Investment Thesis\", \"items\": [{\"label\": \"FY2026 Data Center revenue estimate\", \"value\": \"$155–$165 billion\", \"detail\": \"driven by Blackwell ramp and hyperscaler capex\"}, {\"label\": \"Q4 FY2025 Data Center revenue\", \"value\": \"$35.6 billion\", \"detail\": \"implied annualized run-rate of ~$142 billion\"}, {\"label\": \"Q4 FY2025 segment gross margin\", \"value\": \"73.0%\", \"detail\": \"forecast to compress to approximately 69–70% by Q4 FY2026\"}, {\"label\": \"Q1 FY2026 Data Center revenue guidance\", \"value\": \"$31.0 billion\", \"detail\": \"segment gross margin guided to 70.6%\"}, {\"label\": \"Street consensus FY2026\", \"value\": \"$140–$150 billion\", \"detail\": \"appears conservative relative to base case\"}, {\"label\": \"Hyperscaler capex calendar 2025\", \"value\": \"$230–$250 billion\", \"detail\": \"up over 40% year-over-year\"}, {\"label\": \"FY2026 segment gross profit implied\", \"value\": \"$107–$116 billion\", \"detail\": \"70–75% of total company gross profit\"}, {\"label\": \"FY2025 Data Center revenue growth\", \"value\": \"+142%\", \"detail\": \"could moderate to +20–30% in FY2026\"}]}"
+    },
+    {
+      "file": "baseline-comparative-amd-intc.md",
+      "ok": true,
+      "type": "key-figures",
+      "reason": "",
+      "reply": "{\"type\": \"key-figures\", \"title\": \"Executive Summary & Ranking\", \"items\": [{\"label\": \"AMD Unit Share (Semianalysis)\", \"value\": \"23.5-23.6%\", \"detail\": \"Q4 2024 x86 server CPU market\"}, {\"label\": \"AMD Unit Share (Mercury)\", \"value\": \"27.6%\", \"detail\": \"Q4 2024, broader segmentation including IOTG\"}, {\"label\": \"AMD Revenue Share\", \"value\": \"24.2%\", \"detail\": \"Q4 2024, down from 25.6% in Q3 2024\"}, {\"label\": \"Intel Unit Share\", \"value\": \"76.4-76.5%\", \"detail\": \"Semianalysis; Mercury reported 72.4%\"}, {\"label\": \"AMD Data Center Revenue Q4 2024\", \"value\": \"$3.86B\", \"detail\": \"+69% YoY\"}, {\"label\": \"AMD FY2024 DC Revenue\", \"value\": \"$12.6B\", \"detail\": \"+94% YoY\"}, {\"label\": \"AMD DC GPU Revenue 2025 Guidance\", \"value\": \"$7.0B+\", \"detail\": \"Consensus ranging from $7.0-8.0B\"}, {\"label\": \"Q1 2025 DC Guidance\", \"value\": \"$4.1B\", \"detail\": \"Implying 7% sequential decline\"}]}"
+    },
+    {
+      "file": "baseline-comparative-amd-intc.md",
+      "ok": true,
+      "type": "timeline",
+      "reason": "",
+      "reply": "{\"type\": \"timeline\", \"title\": \"AMD and Intel Growth Trajectories\", \"items\": [{\"label\": \"AMD server CPU revenue share\", \"value\": \"24.2% in Q4 2024\", \"detail\": \"down from 25.6% in Q3 2024\"}, {\"label\": \"AMD Turin (Zen 5) ASP uplift\", \"value\": \"10-15%\", \"detail\": \"versus the prior Genoa generation\"}, {\"label\": \"AMD unit share\", \"value\": \"23.5-23.6%\", \"detail\": \"Semianalysis; Mercury Research reports 27.6%\"}, {\"label\": \"Intel Granite Rapids ASPs\", \"value\": \"declining 5-8%\", \"detail\": \"quarter-over-quarter\"}, {\"label\": \"AMD FY2024 data center GPU revenue\", \"value\": \"$5.0 billion\"}, {\"label\": \"AMD FY2025 GPU revenue guidance\", \"value\": \"$7.0 billion or more\", \"detail\": \"consensus range $7.0 billion to $8.0 billion\"}, {\"label\": \"Intel Gaudi 3 revenue\", \"value\": \"less than $500 million\", \"detail\": \"for 2024; NVIDIA captured ~$47 billion\"}, {\"label\": \"AMD FY2025 total data center revenue\", \"value\": \"approximately $17-18 billion\"}]}"
+    },
+    {
+      "file": "baseline-macro-fed-nim.md",
+      "ok": true,
+      "type": "key-figures",
+      "reason": "",
+      "reply": "{\"type\": \"key-figures\", \"title\": \"2026 NIM Outlook: Key Figures\", \"items\": [{\"label\": \"Base case terminal fed funds rate\", \"value\": \"3.25–3.50%\", \"detail\": \"By end-2025, implying no further net cuts in 2026\"}, {\"label\": \"Aggregate banking sector NIM trough\", \"value\": \"~3.10%\", \"detail\": \"Q1–Q2 2025, per FDIC data\"}, {\"label\": \"Money center cumulative NIM compression\", \"value\": \"27 bps\", \"detail\": \"From 2.45% to 2.18%, Q1 2023 to Q2 2024\"}, {\"label\": \"Money center NIM sensitivity to 100 bps cut\", \"value\": \"-3 to -5 bps\", \"detail\": \"Goldman Sachs modeled impact\"}, {\"label\": \"Regional bank NIM sensitivity to 100 bps cut\", \"value\": \"-10 to -18 bps\", \"detail\": \"3.5x that of money centers\"}, {\"label\": \"KeyCorp Q2 2024 NIM\", \"value\": \"1.98%\", \"detail\": \"Down 14 bps QoQ, guided trough at 1.85% in Q4 2024\"}, {\"label\": \"Recession bull case terminal rate\", \"value\": \"2.75%\", \"detail\": \"Morgan Stanley models 200 bps of cuts in 2025\"}, {\"label\": \"CPI-U\", \"value\": \"335.123\", \"detail\": \"May 2026\"}]}"
+    },
+    {
+      "file": "baseline-macro-fed-nim.md",
+      "ok": true,
+      "type": "comparison",
+      "reason": "",
+      "reply": "{\"type\": \"comparison\", \"title\": \"Money Centers vs. Regional Banks: NIM Sensitivity\", \"items\": [{\"label\": \"Money Centers NIM\", \"value\": \"2.45% to 2.18%\", \"detail\": \"Q1 2023 to Q2 2024, a compression of 27 bps\"}, {\"label\": \"KeyCorp NIM\", \"value\": \"1.98%\", \"detail\": \"Q2 2024, down 14 bps QoQ, guiding to a trough of 1.85% in Q4 2024\"}, {\"label\": \"100 bp Parallel Cut\", \"value\": \"3-5 bps\", \"detail\": \"Money center NIM compression\"}, {\"label\": \"100 bp Parallel Cut\", \"value\": \"10-18 bps\", \"detail\": \"Regional bank NIM compression, a 3.5x multiplier\"}, {\"label\": \"2019 Cutting Cycle\", \"value\": \"2-5 bps\", \"detail\": \"Money center NIM compression during the 75 bp cutting cycle from Q2 to Q4 2019\"}, {\"label\": \"2019 Cutting Cycle\", \"value\": \"5-12 bps\", \"detail\": \"Regional NIM compression during the 75 bp cutting cycle from Q2 to Q4 2019\"}, {\"label\": \"Bull Case Compression\", \"value\": \"10-15 bps\", \"detail\": \"Money centers in a recession scenario with 150-200 bps of cuts\"}, {\"label\": \"Bull Case Compression\", \"value\": \"30-50 bps\", \"detail\": \"Regional banks in a recession scenario with 150-200 bps of cuts\"}]}"
+    },
+    {
+      "file": "baseline-thematic-ai-capex.md",
+      "ok": true,
+      "type": "key-figures",
+      "reason": "",
+      "reply": "{\"type\": \"key-figures\", \"title\": \"Bull Scenario: Key Figures\", \"items\": [{\"label\": \"NVIDIA Data Center Revenue Growth\", \"value\": \"+94% YoY\"}, {\"label\": \"TSMC CoWoS Revenue Growth\", \"value\": \"+65%\"}, {\"label\": \"Microsoft Azure AI Revenue Contribution\", \"value\": \"~15%\"}, {\"label\": \"Amazon AWS AI Revenue Contribution\", \"value\": \"~12%\"}, {\"label\": \"Hyperscaler CapEx Growth\", \"value\": \"+55–79%\"}, {\"label\": \"MSFT P/E\", \"value\": \"22.84x\"}, {\"label\": \"AMZN 2025 CapEx Guide\", \"value\": \"~$75B\"}, {\"label\": \"AMZN TTM FCF\", \"value\": \"~$35.5B\"}]}"
+    },
+    {
+      "file": "baseline-thematic-ai-capex.md",
+      "ok": true,
+      "type": "comparison",
+      "reason": "",
+      "reply": "{\"type\": \"comparison\", \"title\": \"Capital Flows & Positioning: Hyperscalers vs. Semiconductor Suppliers\", \"items\": [{\"label\": \"Hyperscalers\", \"value\": \"CapEx +62% YoY\", \"detail\": \"Fund both GPU clusters and network/rack infrastructure; trading at compressed free cash flow yields; monitor incremental CapEx-to-incremental revenue ratio.\"}, {\"label\": \"Semiconductor Suppliers\", \"value\": \"P/E 22.84x\", \"detail\": \"Fabless, so do not carry the same balance sheet intensity; CapEx cycle translates directly into revenue; capital flows are unambiguously positive.\"}, {\"label\": \"Microsoft\", \"value\": \"$2.855 trillion\", \"detail\": \"Market capitalization implies a market pricing in significant future earnings growth from these investments.\"}, {\"label\": \"Alphabet 8-K\", \"value\": \"62% year-over-year\", \"detail\": \"June 11, 2026 8-K disclosed capital expenditures increased 62% year-over-year, driven overwhelmingly by technical infrastructure.\"}, {\"label\": \"U.S. Macro Backdrop\", \"value\": \"CPI 335.123 Index points\", \"detail\": \"May 2026 CPI at 335.123 Index points; higher-for-longer cost of capital penalizes extended periods of negative free cash flow generation.\"}, {\"label\": \"U.S. Macro Backdrop\", \"value\": \"4.2%\", \"detail\": \"June 2026 unemployment at 4.2%; resilient economy supports enterprise IT budgets.\"}]}"
+    }
+  ]
+}

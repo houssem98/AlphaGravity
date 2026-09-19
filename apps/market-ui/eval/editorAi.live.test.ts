@@ -14,8 +14,8 @@ import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { splitBlocks, sectionAt } from '../src/services/reportBlocks';
-import { citationGuard, citationMarkers, canChart, chartGuard } from '../src/services/editorGuards';
-import { blockPrompt, chartPrompt, EDITOR_MODEL, EDITOR_MAX_TOKENS, type BlockAction } from '../src/services/editorAi';
+import { citationGuard, citationMarkers, canChart, chartGuard, parseDiagram } from '../src/services/editorGuards';
+import { blockPrompt, chartPrompt, diagramPrompt, EDITOR_MODEL, EDITOR_MAX_TOKENS, type BlockAction } from '../src/services/editorAi';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..');
@@ -166,6 +166,63 @@ describe.skipIf(process.env.RUN_EDITOR_AI !== 'charts')('editor AI · live DeepS
         ledger.total_usd = Number((ledger.total_usd + usd).toFixed(4));
         ledger.calls += results.length;
         ledger.runs.push({ at: summary.ranAt, task: 'RE-5', calls: results.length, usd: summary.usd, command: summary.command });
+        writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2) + '\n');
+
+        expect(results).toHaveLength(picked.length);
+        expect(ledger.total_usd).toBeLessThanOrEqual(5);
+    }, 600_000);
+});
+
+// RE-6 · RUN_EDITOR_AI=diagrams npx vitest run eval/editorAi.live.test.ts
+// Seeded: in each top-level archived report, the first two `##` sections of at
+// most 4,000 characters.
+describe.skipIf(process.env.RUN_EDITOR_AI !== 'diagrams')('editor AI · live DeepSeek diagrams', () => {
+    it('grades every diagram with parseDiagram and records the spend', async () => {
+        const key = deepseekKey();
+        const dir = join(HERE, 'out');
+        const picked: { file: string; section: string }[] = [];
+        for (const file of readdirSync(dir).filter(f => f.endsWith('.md') && f.startsWith('baseline-')).sort()) {
+            const blocks = splitBlocks(readFileSync(join(dir, file), 'utf8'));
+            picked.push(...blocks
+                .map((b, i) => (b.type === 'heading' && b.text.startsWith('## ') ? sectionAt(blocks, i).text : ''))
+                .filter(t => t && t.length <= 4000)
+                .slice(0, 2)
+                .map(section => ({ file, section })));
+        }
+        expect(picked.length).toBeGreaterThanOrEqual(8);
+
+        const results: { file: string; ok: boolean; type: string; reason: string; reply: string; usd: number }[] = [];
+        for (let k = 0; k < picked.length; k += CONCURRENCY) {
+            await Promise.all(picked.slice(k, k + CONCURRENCY).map(async ({ file, section }) => {
+                const reply = await call(key, diagramPrompt(section));
+                const read = parseDiagram(reply.text, section);
+                results.push({
+                    file, ok: read.ok, type: read.ok ? read.diagram.type : '', reason: read.ok ? '' : read.reason,
+                    reply: reply.text, usd: reply.usd,
+                });
+            }));
+        }
+
+        const usd = results.reduce((s, r) => s + r.usd, 0);
+        const types: Record<string, number> = {};
+        for (const r of results.filter(x => x.ok)) types[r.type] = (types[r.type] ?? 0) + 1;
+        const summary = {
+            ranAt: new Date().toISOString(), model: EDITOR_MODEL, calls: results.length,
+            accepted: results.filter(r => r.ok).length, rejected: results.filter(r => !r.ok).length,
+            types, usd: Number(usd.toFixed(4)),
+            command: 'RUN_EDITOR_AI=diagrams npx vitest run eval/editorAi.live.test.ts',
+        };
+        console.log(JSON.stringify(summary, null, 2));
+        writeFileSync(join(ROOT, 'docs', 'editor-diagram-eval.json'), JSON.stringify({
+            ...summary,
+            outcomes: results.map(({ file, ok, type, reason, reply }) => ({ file, ok, type, reason, reply })),
+        }, null, 2) + '\n');
+
+        const ledgerPath = join(ROOT, 'scripts', 'editor-spend.json');
+        const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
+        ledger.total_usd = Number((ledger.total_usd + usd).toFixed(4));
+        ledger.calls += results.length;
+        ledger.runs.push({ at: summary.ranAt, task: 'RE-6', calls: results.length, usd: summary.usd, command: summary.command });
         writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2) + '\n');
 
         expect(results).toHaveLength(picked.length);

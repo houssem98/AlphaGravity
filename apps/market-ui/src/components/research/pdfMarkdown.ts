@@ -3,7 +3,7 @@
 // maps these structures to typed components.
 
 export interface ParsedBlock {
-    type: 'h2' | 'h3' | 'h4' | 'p' | 'li' | 'blockquote' | 'hr' | 'table';
+    type: 'h2' | 'h3' | 'h4' | 'p' | 'li' | 'blockquote' | 'hr' | 'table' | 'diagram';
     content: string;
     cells?: string[][];
 }
@@ -16,6 +16,13 @@ export function parseMarkdown(md: string): ParsedBlock[] {
 
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim();
+        // RE-6: a ```diagram fence is one block of JSON for the diagram renderer.
+        if (line.startsWith('```diagram')) {
+            const body: string[] = [];
+            while (++i < lines.length && !lines[i].trim().startsWith('```')) body.push(lines[i]);
+            blocks.push({ type: 'diagram', content: body.join('\n') });
+            continue;
+        }
         if (!line) {
             if (inTable && tableRows.length > 0) {
                 blocks.push({ type: 'table', content: '', cells: tableRows });

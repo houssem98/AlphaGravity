@@ -13,13 +13,13 @@
 import { useState, type ReactNode } from 'react';
 import {
     Pencil, ArrowUp, ArrowDown, Plus, Trash2,
-    Wand2, Minimize2, Maximize2, Feather, MessageSquare, Loader2, BarChart3,
+    Wand2, Minimize2, Maximize2, Feather, MessageSquare, Loader2, BarChart3, Workflow,
 } from 'lucide-react';
 import {
     splitBlocks, replaceBlock, deleteBlock, moveBlock, insertBlockAfter, sectionAt, type BlockType,
 } from '../../services/reportBlocks';
-import { citationGuard, canChart, chartGuard } from '../../services/editorGuards';
-import { blockPrompt, chartPrompt, EDITOR_MODEL, EDITOR_MAX_TOKENS, type BlockAction } from '../../services/editorAi';
+import { citationGuard, canChart, chartGuard, parseDiagram, diagramFence } from '../../services/editorGuards';
+import { blockPrompt, chartPrompt, diagramPrompt, EDITOR_MODEL, EDITOR_MAX_TOKENS, type BlockAction } from '../../services/editorAi';
 import { llmChat } from '../../services/selfImprovementHarness';
 import { extractExhibits } from '../../services/exhibitExtract';
 import { ExhibitChart } from './ExhibitChart';
@@ -94,6 +94,18 @@ export default function BlockEditor({ markdown, onChange, render }: Props) {
         });
     };
 
+    // RE-6 · the model picks one of four diagram types and fills it as JSON;
+    // parseDiagram (schema + the section's own numbers) decides what is offered.
+    const diagram = (i: number) => {
+        const { text, last } = sectionAt(blocks, i);
+        return settle(i, text, async (): Promise<AiState> => {
+            const read = parseDiagram(await llmChat(diagramPrompt(text), EDITOR_MODEL, EDITOR_MAX_TOKENS), text);
+            return read.ok
+                ? { i, before: text, status: 'proposal', after: diagramFence(read.diagram), insertAfter: last }
+                : { i, before: text, status: 'rejected', reason: read.reason };
+        });
+    };
+
     const accept = () => {
         if (ai?.status !== 'proposal') return;
         const now = splitBlocks(markdown);
@@ -118,7 +130,10 @@ export default function BlockEditor({ markdown, onChange, render }: Props) {
             label, Icon,
             fn: () => (action === 'ask' ? setAi({ i, before: text, status: 'asking' }) : run(i, action, text)),
         })) : []),
-        ...(type === 'heading' ? [{ label: 'Chart this', Icon: BarChart3, fn: () => chart(i) }] : []),
+        ...(type === 'heading' ? [
+            { label: 'Chart this', Icon: BarChart3, fn: () => chart(i) },
+            { label: 'Diagram', Icon: Workflow, fn: () => diagram(i) },
+        ] : []),
     ];
 
     const panel = (i: number) => {
@@ -150,10 +165,10 @@ export default function BlockEditor({ markdown, onChange, render }: Props) {
             const spec = ai.insertAfter === undefined ? undefined : extractExhibits(ai.after, 1)[0];
             return (
                 <div className={box} style={{ background: '#0B0E1A', border: '1px solid rgba(16,185,129,0.3)' }}>
-                    {spec ? (
+                    {ai.insertAfter !== undefined ? (
                         <div className="min-w-0">
-                            {label('Chart to add at the end of this section')}
-                            <ExhibitChart spec={spec} />
+                            {label('To add at the end of this section')}
+                            {spec && <ExhibitChart spec={spec} />}
                             {render(ai.after)}
                         </div>
                     ) : (

@@ -1,6 +1,6 @@
 {
-  "total_usd": 0.0147,
-  "calls": 46,
+  "total_usd": 0.0209,
+  "calls": 56,
   "runs": [
     {
       "at": "2026-09-18T08:13:05.342Z",
@@ -15,6 +15,13 @@
       "calls": 10,
       "usd": 0.0039,
       "command": "RUN_EDITOR_AI=charts npx vitest run eval/editorAi.live.test.ts"
+    },
+    {
+      "at": "2026-09-19T08:25:27.961Z",
+      "task": "RE-6",
+      "calls": 10,
+      "usd": 0.0062,
+      "command": "RUN_EDITOR_AI=diagrams npx vitest run eval/editorAi.live.test.ts"
     }
   ]
 }

@@ -23,6 +23,7 @@ import { exportReportToPptx } from '../../services/presentationExport';
 import type { ResearchReport as ReportType, Citation, TemplateKey } from '../../services/deepResearchService';
 import PdfPreview from './PdfPreview';
 import BlockEditor from './BlockEditor';
+import DiagramView from './DiagramView';
 import { ExhibitStrip } from './ExhibitChart';
 import { startHistory, recordEdit, undoEdit, redoEdit } from '../../services/reportBlocks';
 import { extractExhibits, exhibitValueViolations } from '../../services/exhibitExtract';
@@ -458,6 +459,14 @@ export default function ResearchReport({ report: original, instant, onClose }: P
                 {children}
             </td>
         ),
+        /* RE-6 — a ```diagram fence is data for DiagramView, never a code listing. */
+        pre: ({ children, node }) => {
+            const code = node?.children?.[0];
+            if (code?.type === 'element' && (code.properties?.className as string[] | undefined)?.includes('language-diagram')) {
+                return <DiagramView source={code.children.map(c => (c.type === 'text' ? c.value : '')).join('')} />;
+            }
+            return <pre>{children}</pre>;
+        },
         code: ({ children, className }) => {
             const isBlock = className?.includes('language-');
             return isBlock ? (

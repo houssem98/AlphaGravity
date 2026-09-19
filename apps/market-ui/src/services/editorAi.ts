@@ -58,3 +58,20 @@ export function chartPrompt(section: string): string {
         section,
     ].join('\n');
 }
+
+export function diagramPrompt(section: string): string {
+    return [
+        'You turn one section of a financial research report into one diagram, given as JSON.',
+        'Pick the type that fits the section: "timeline" (dated events in order), "process" (ordered steps),',
+        '"comparison" (entities side by side) or "key-figures" (the section\'s headline numbers).',
+        'Reply with JSON only, in exactly this shape:',
+        '{"type": "timeline", "title": "…", "items": [{"label": "…", "value": "…", "detail": "…"}]}',
+        'Rules:',
+        '- 2 to 8 items. "value" and "detail" are optional strings. No other keys.',
+        '- Every number must appear in the section exactly as written. State no new fact.',
+        '- Plain text only: no markdown, no HTML, no citation markers.',
+        '',
+        'SECTION:',
+        section,
+    ].join('\n');
+}
