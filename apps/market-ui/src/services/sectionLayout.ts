@@ -50,7 +50,7 @@ export interface StatCandidate {
 const NUMBER_WITH_UNIT =
     /(?:[+~-]\s?)?\$?\d[\d,]*(?:\.\d+)?\s?(?:[–—-]\s?\$?\d[\d,]*(?:\.\d+)?\s?)?(?:%|bps|bp\b|billion|million|trillion|[BMKT]\b|x\b)/g;
 
-const CITATION_TAG = /\[[^\]\n]{1,120}\]/g;
+export const CITATION_TAG = /\[[^\]\n]{1,120}\]/g;
 
 const PERIOD_TOKEN = /\b(?:Q[1-4]\s?(?:FY)?\s?\d{2,4}|FY\s?\d{2,4}|H[12]\s?\d{4}|[12]\d{3})\b/;
 

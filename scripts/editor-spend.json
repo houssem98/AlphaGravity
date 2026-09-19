@@ -1,0 +1,13 @@
+{
+  "total_usd": 0.0108,
+  "calls": 36,
+  "runs": [
+    {
+      "at": "2026-09-18T08:13:05.342Z",
+      "task": "RE-4",
+      "calls": 36,
+      "usd": 0.0108,
+      "command": "RUN_EDITOR_AI=1 npx vitest run eval/editorAi.live.test.ts"
+    }
+  ]
+}

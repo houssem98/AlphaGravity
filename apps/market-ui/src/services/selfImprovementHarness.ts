@@ -80,15 +80,15 @@ export async function maybeRunQualityLoop<T extends { markdown: string; citation
 }
 
 // Shared DeepSeek chat call (market-server proxy) — also used by pdfDesigner.
-export async function llmChat(prompt: string): Promise<string> {
-    return judgeCall(prompt);
+export async function llmChat(prompt: string, model = 'deepseek-v4-flash', maxTokens = 2000): Promise<string> {
+    return judgeCall(prompt, model, maxTokens);
 }
 
-async function judgeCall(prompt: string): Promise<string> {
+async function judgeCall(prompt: string, model = 'deepseek-v4-flash', maxTokens = 2000): Promise<string> {
     const res = await fetch(`${API}/api/llm/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-        body: JSON.stringify({ provider: 'deepseek', model: 'deepseek-v4-flash', prompt, max_tokens: 2000 }),
+        body: JSON.stringify({ provider: 'deepseek', model, prompt, max_tokens: maxTokens }),
     });
     if (!res.ok) throw new Error(`judge call failed: HTTP ${res.status}`);
     return (await res.json()).text ?? '';
