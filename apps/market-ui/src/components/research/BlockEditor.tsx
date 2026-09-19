@@ -5,15 +5,24 @@
 // RE-4 · AI actions: one /api/llm/chat call per click. A reply reaches the user
 // only as a proposal they accept, and only if citationGuard passes it; otherwise
 // it is shown as rejected with the reason, and the block is left as it was.
+//
+// RE-5 · "Chart this" on a heading: the model builds a markdown table from that
+// section's own numbers; chartGuard rejects any number the section does not
+// state, and an accepted table is inserted at the end of the section, where
+// ExhibitChart draws it like any other report table.
 import { useState, type ReactNode } from 'react';
 import {
     Pencil, ArrowUp, ArrowDown, Plus, Trash2,
-    Wand2, Minimize2, Maximize2, Feather, MessageSquare, Loader2,
+    Wand2, Minimize2, Maximize2, Feather, MessageSquare, Loader2, BarChart3,
 } from 'lucide-react';
-import { splitBlocks, replaceBlock, deleteBlock, moveBlock, insertBlockAfter, type BlockType } from '../../services/reportBlocks';
-import { citationGuard } from '../../services/editorGuards';
-import { blockPrompt, EDITOR_MODEL, EDITOR_MAX_TOKENS, type BlockAction } from '../../services/editorAi';
+import {
+    splitBlocks, replaceBlock, deleteBlock, moveBlock, insertBlockAfter, sectionAt, type BlockType,
+} from '../../services/reportBlocks';
+import { citationGuard, canChart, chartGuard } from '../../services/editorGuards';
+import { blockPrompt, chartPrompt, EDITOR_MODEL, EDITOR_MAX_TOKENS, type BlockAction } from '../../services/editorAi';
 import { llmChat } from '../../services/selfImprovementHarness';
+import { extractExhibits } from '../../services/exhibitExtract';
+import { ExhibitChart } from './ExhibitChart';
 
 interface Props {
     markdown: string;
@@ -37,8 +46,11 @@ const AI_BLOCKS: BlockType[] = ['paragraph', 'list', 'quote', 'heading', 'table'
 type AiState =
     | { i: number; before: string; status: 'asking' }
     | { i: number; before: string; status: 'running' }
-    | { i: number; before: string; status: 'proposal'; after: string }
-    | { i: number; before: string; status: 'rejected' | 'failed'; reason: string };
+    // insertAfter set: a chart table added after that block; unset: block i replaced.
+    | { i: number; before: string; status: 'proposal'; after: string; insertAfter?: number }
+    | { i: number; before: string; status: 'rejected' | 'failed' | 'refused'; reason: string };
+
+const NOTICE = { rejected: 'Rejected', failed: 'AI request failed', refused: 'Not charted' } as const;
 
 const btn = 'px-3 py-1.5 rounded-lg text-[12px] font-medium transition-colors';
 
@@ -48,13 +60,11 @@ export default function BlockEditor({ markdown, onChange, render }: Props) {
     const [instruction, setInstruction] = useState('');
     const blocks = splitBlocks(markdown);
 
-    const run = async (i: number, action: BlockAction, before: string, ask = '') => {
+    const settle = async (i: number, before: string, produce: () => Promise<AiState>) => {
         setAi({ i, before, status: 'running' });
         let next: AiState;
         try {
-            const after = (await llmChat(blockPrompt(action, before, ask), EDITOR_MODEL, EDITOR_MAX_TOKENS)).trim();
-            const verdict = citationGuard(before, after);
-            next = verdict.ok ? { i, before, status: 'proposal', after } : { i, before, status: 'rejected', reason: verdict.reason };
+            next = await produce();
         } catch (e) {
             next = { i, before, status: 'failed', reason: e instanceof Error ? e.message : String(e) };
         }
@@ -62,13 +72,39 @@ export default function BlockEditor({ markdown, onChange, render }: Props) {
         setAi(cur => (cur?.i === i && cur.before === before && cur.status === 'running' ? next : cur));
     };
 
-    const accept = () => {
-        if (ai?.status !== 'proposal') return;
-        if (splitBlocks(markdown)[ai.i]?.text !== ai.before) {
-            setAi({ i: ai.i, before: ai.before, status: 'failed', reason: 'the block changed while the AI was working' });
+    const run = (i: number, action: BlockAction, before: string, ask = '') => settle(i, before, async (): Promise<AiState> => {
+        const after = (await llmChat(blockPrompt(action, before, ask), EDITOR_MODEL, EDITOR_MAX_TOKENS)).trim();
+        const verdict = citationGuard(before, after);
+        return verdict.ok ? { i, before, status: 'proposal', after } : { i, before, status: 'rejected', reason: verdict.reason };
+    });
+
+    const chart = (i: number) => {
+        const { text, last } = sectionAt(blocks, i);
+        if (!canChart(text)) {
+            setAi({ i, before: text, status: 'refused', reason: 'this section states fewer than two figures, so a chart would have to guess' });
             return;
         }
-        onChange(replaceBlock(markdown, ai.i, ai.after));
+        return settle(i, text, async (): Promise<AiState> => {
+            const table = (await llmChat(chartPrompt(text), EDITOR_MODEL, EDITOR_MAX_TOKENS)).trim();
+            if (table === 'NONE') return { i, before: text, status: 'refused', reason: 'the AI found no two comparable figures in this section' };
+            const verdict = chartGuard(text, table);
+            return verdict.ok
+                ? { i, before: text, status: 'proposal', after: table, insertAfter: last }
+                : { i, before: text, status: 'rejected', reason: verdict.reason };
+        });
+    };
+
+    const accept = () => {
+        if (ai?.status !== 'proposal') return;
+        const now = splitBlocks(markdown);
+        const current = ai.insertAfter === undefined ? now[ai.i]?.text : sectionAt(now, ai.i).text;
+        if (current !== ai.before) {
+            setAi({ i: ai.i, before: ai.before, status: 'failed', reason: 'the report changed while the AI was working' });
+            return;
+        }
+        onChange(ai.insertAfter === undefined
+            ? replaceBlock(markdown, ai.i, ai.after)
+            : insertBlockAfter(markdown, ai.insertAfter, ai.after));
         setAi(null);
     };
 
@@ -82,6 +118,7 @@ export default function BlockEditor({ markdown, onChange, render }: Props) {
             label, Icon,
             fn: () => (action === 'ask' ? setAi({ i, before: text, status: 'asking' }) : run(i, action, text)),
         })) : []),
+        ...(type === 'heading' ? [{ label: 'Chart this', Icon: BarChart3, fn: () => chart(i) }] : []),
     ];
 
     const panel = (i: number) => {
@@ -107,16 +144,28 @@ export default function BlockEditor({ markdown, onChange, render }: Props) {
             );
         }
         if (ai.status === 'proposal') {
+            const label = (text: string) => (
+                <p className="text-[10px] uppercase tracking-widest font-bold mb-1" style={{ color: '#3D4861' }}>{text}</p>
+            );
+            const spec = ai.insertAfter === undefined ? undefined : extractExhibits(ai.after, 1)[0];
             return (
                 <div className={box} style={{ background: '#0B0E1A', border: '1px solid rgba(16,185,129,0.3)' }}>
-                    <div className="grid gap-3 md:grid-cols-2">
-                        {[['Before', ai.before], ['After', ai.after]].map(([label, md]) => (
-                            <div key={label} className="min-w-0">
-                                <p className="text-[10px] uppercase tracking-widest font-bold mb-1" style={{ color: '#3D4861' }}>{label}</p>
-                                {render(md)}
-                            </div>
-                        ))}
-                    </div>
+                    {spec ? (
+                        <div className="min-w-0">
+                            {label('Chart to add at the end of this section')}
+                            <ExhibitChart spec={spec} />
+                            {render(ai.after)}
+                        </div>
+                    ) : (
+                        <div className="grid gap-3 md:grid-cols-2">
+                            {[['Before', ai.before], ['After', ai.after]].map(([title, md]) => (
+                                <div key={title} className="min-w-0">
+                                    {label(title)}
+                                    {render(md)}
+                                </div>
+                            ))}
+                        </div>
+                    )}
                     <div className="flex gap-2 justify-end">
                         <button type="button" className={btn} style={{ color: '#6D7A94' }} onClick={() => setAi(null)}>Reject</button>
                         <button type="button" className={btn} style={{ background: '#047857', color: '#fff' }} onClick={accept}>Accept</button>
@@ -128,7 +177,7 @@ export default function BlockEditor({ markdown, onChange, render }: Props) {
             <div className={`${box} flex items-start justify-between gap-3`}
                 style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.3)', color: '#FCA5A5' }}>
                 <span>
-                    {ai.status === 'rejected' ? 'Rejected' : 'AI request failed'} — {ai.reason}. The block is unchanged.
+                    {NOTICE[ai.status]} — {ai.reason}. Nothing in the report was changed.
                 </span>
                 <button type="button" className={btn} style={{ color: '#6D7A94' }} onClick={() => setAi(null)}>Dismiss</button>
             </div>

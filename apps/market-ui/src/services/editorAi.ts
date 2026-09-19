@@ -43,3 +43,18 @@ const USD_PER_M_OUT = 1.10;
 
 export const estimateUsd = (promptChars: number, replyChars: number) =>
     (promptChars / 4) * USD_PER_M_IN / 1e6 + (replyChars / 4) * USD_PER_M_OUT / 1e6;
+
+export function chartPrompt(section: string): string {
+    return [
+        'You turn numbers already stated in one section of a financial research report into one markdown table for a bar chart.',
+        'Rules:',
+        '- Use only numbers that appear in the section, copied exactly as written: same digits, same $, %, B, M or bps.',
+        '- One comparison of like quantities in a single unit: a label column and one value column, 2 to 8 rows.',
+        '- Labels are at most four words and contain no number that is not in the section.',
+        '- No citations, notes, caption, code fence or HTML. Reply with the table only.',
+        '- If the section has no two comparable numbers, reply exactly: NONE',
+        '',
+        'SECTION:',
+        section,
+    ].join('\n');
+}

@@ -3,6 +3,7 @@
 // whether that output may be offered to the user. A failing output is rejected
 // with its reason and shown as rejected — never repaired.
 import { CITATION_TAG } from './sectionLayout';
+import { extractExhibits, exhibitValueViolations } from './exhibitExtract';
 
 export type GuardResult = { ok: true } | { ok: false; reason: string };
 
@@ -32,5 +33,30 @@ export function citationGuard(before: string, after: string): GuardResult {
     const known = new Set(numbersIn(before));
     const invented = numbersIn(after).filter(n => !known.has(n));
     if (invented.length) return reject(`introduced numbers not in the original: ${[...new Set(invented)].join(', ')}`);
+    return { ok: true };
+}
+
+// ─── Charts (RE-5) ──────────────────────────────────────────────────────────
+
+// Quantities a chart could plot: not marker ids, not years, not the digit in
+// "Q4" or "H1" or "FY2025".
+const YEAR = /^(?:19|20)\d{2}$/;
+const figuresIn = (text: string): string[] =>
+    (text.replace(CITATION_TAG, ' ').match(/(?<![A-Za-z\d.,])\d[\d,]*(?:\.\d+)?/g) ?? []).filter(n => !YEAR.test(n));
+
+export const canChart = (section: string): boolean => new Set(figuresIn(section)).size >= 2;
+
+export function chartGuard(section: string, table: string): GuardResult {
+    if (MARKUP.test(table)) return reject('the model returned markup');
+    const specs = extractExhibits(table, 10);
+    if (specs.length === 0) return reject('the table has no series of two or more numbers in one unit to plot');
+    // Every number the table would put into the report, labels included, must be
+    // a number the section already states — as a whole token, so 30.5 is not
+    // found inside 130.5.
+    const known = new Set(numbersIn(section));
+    const invented = [...new Set(numbersIn(table).filter(n => !known.has(n)))];
+    if (invented.length) return reject(`numbers not in the section: ${invented.join(', ')}`);
+    const violations = exhibitValueViolations(section, specs);
+    if (violations.length) return reject(violations[0]);
     return { ok: true };
 }

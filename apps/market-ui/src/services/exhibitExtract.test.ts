@@ -143,4 +143,13 @@ describe('exhibitValueViolations — the verbatim gate', () => {
         const forged = [{ title: 'Revenue', unit: '$B', bars: [{ label: 'X', value: 999.7, period: '', sourceIds: [] }] }];
         expect(exhibitValueViolations(SCORECARD, forged)).toHaveLength(1);
     });
+
+    it('matches whole numbers only: a value hidden inside a larger one is a violation', () => {
+        const bar = (value: number) => [{ title: 'T', unit: '$B', bars: [{ label: 'X', value, period: '', sourceIds: [] }] }];
+        expect(exhibitValueViolations(SCORECARD, bar(30.5))).toHaveLength(1);   // inside $130.5B
+        expect(exhibitValueViolations(SCORECARD, bar(2.2))).toHaveLength(1);    // inside $12.2B
+        expect(exhibitValueViolations(SCORECARD, bar(73))).toEqual([]);         // written 73.0%
+        expect(exhibitValueViolations('Units reached 1,024 in Q4.', bar(1024))).toEqual([]);
+        expect(exhibitValueViolations('Margin was 73.5%.', bar(73))).toHaveLength(1);
+    });
 });

@@ -131,9 +131,17 @@ export function insertBlockAfter(md: string, i: number, text: string): string {
     const eol = eolOf(md);
     const prev = blocks[i];
     const last = i === blocks.length - 1;
-    blocks.splice(i + 1, 0, { type: 'paragraph', text, sep: last ? prev.sep : withBreak(prev.sep, eol) });
+    const clean = text.replace(/\r\n/g, '\n').replace(/\n/g, eol);
+    blocks.splice(i + 1, 0, { type: 'paragraph', text: clean, sep: last ? prev.sep : withBreak(prev.sep, eol) });
     blocks[i] = { ...prev, sep: withBreak(prev.sep, eol) };
     return joinBlocks(blocks);
+}
+
+// A heading's section: the heading and every block up to the next heading.
+export function sectionAt(blocks: Block[], i: number): { text: string; last: number } {
+    let last = i;
+    while (last + 1 < blocks.length && blocks[last + 1].type !== 'heading') last++;
+    return { text: joinBlocks(blocks.slice(i, last + 1)).trimEnd(), last };
 }
 
 // ─── Undo / redo over whole markdown snapshots ──────────────────────────────

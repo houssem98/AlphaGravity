@@ -13,9 +13,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { splitBlocks } from '../src/services/reportBlocks';
-import { citationGuard, citationMarkers } from '../src/services/editorGuards';
-import { blockPrompt, EDITOR_MODEL, EDITOR_MAX_TOKENS, type BlockAction } from '../src/services/editorAi';
+import { splitBlocks, sectionAt } from '../src/services/reportBlocks';
+import { citationGuard, citationMarkers, canChart, chartGuard } from '../src/services/editorGuards';
+import { blockPrompt, chartPrompt, EDITOR_MODEL, EDITOR_MAX_TOKENS, type BlockAction } from '../src/services/editorAi';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..');
@@ -108,6 +108,67 @@ describe.skipIf(process.env.RUN_EDITOR_AI !== '1')('editor AI · live DeepSeek',
 
         expect(results).toHaveLength(jobs.length);
         for (const r of results.filter(x => x.ok)) expect(citationMarkers(r.after)).toEqual(citationMarkers(r.before));
+        expect(ledger.total_usd).toBeLessThanOrEqual(5);
+    }, 600_000);
+});
+
+// RE-5 · RUN_EDITOR_AI=charts npx vitest run eval/editorAi.live.test.ts
+// Seeded: in each top-level archived report, the first two `##` sections of at
+// most 4,000 characters that canChart accepts. Every other `##` section is
+// counted as refused without a call.
+describe.skipIf(process.env.RUN_EDITOR_AI !== 'charts')('editor AI · live DeepSeek charts', () => {
+    it('grades every table with chartGuard and records the spend', async () => {
+        const key = deepseekKey();
+        const dir = join(HERE, 'out');
+        let sections = 0;
+        let refused = 0;
+        const picked: { file: string; section: string }[] = [];
+        for (const file of readdirSync(dir).filter(f => f.endsWith('.md') && f.startsWith('baseline-')).sort()) {
+            const blocks = splitBlocks(readFileSync(join(dir, file), 'utf8'));
+            const mine: string[] = [];
+            blocks.forEach((b, i) => {
+                if (b.type !== 'heading' || !b.text.startsWith('## ')) return;
+                sections += 1;
+                const { text } = sectionAt(blocks, i);
+                if (!canChart(text)) refused += 1;
+                else if (text.length <= 4000 && mine.length < 2) mine.push(text);
+            });
+            picked.push(...mine.map(section => ({ file, section })));
+        }
+        expect(picked.length).toBeGreaterThanOrEqual(8);
+
+        const results: { file: string; ok: boolean; none: boolean; reason: string; table: string; usd: number }[] = [];
+        for (let k = 0; k < picked.length; k += CONCURRENCY) {
+            await Promise.all(picked.slice(k, k + CONCURRENCY).map(async ({ file, section }) => {
+                const reply = await call(key, chartPrompt(section));
+                const none = reply.text === 'NONE';
+                const verdict = none ? { ok: false as const, reason: 'NONE' } : chartGuard(section, reply.text);
+                results.push({ file, ok: verdict.ok, none, reason: verdict.ok ? '' : verdict.reason, table: reply.text, usd: reply.usd });
+            }));
+        }
+
+        const usd = results.reduce((s, r) => s + r.usd, 0);
+        const summary = {
+            ranAt: new Date().toISOString(), model: EDITOR_MODEL, sections, refusedWithoutCall: refused,
+            calls: results.length, accepted: results.filter(r => r.ok).length,
+            none: results.filter(r => r.none).length, rejected: results.filter(r => !r.ok && !r.none).length,
+            usd: Number(usd.toFixed(4)),
+            command: 'RUN_EDITOR_AI=charts npx vitest run eval/editorAi.live.test.ts',
+        };
+        console.log(JSON.stringify(summary, null, 2));
+        writeFileSync(join(ROOT, 'docs', 'editor-chart-eval.json'), JSON.stringify({
+            ...summary,
+            outcomes: results.map(({ file, ok, reason, table }) => ({ file, ok, reason, table })),
+        }, null, 2) + '\n');
+
+        const ledgerPath = join(ROOT, 'scripts', 'editor-spend.json');
+        const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
+        ledger.total_usd = Number((ledger.total_usd + usd).toFixed(4));
+        ledger.calls += results.length;
+        ledger.runs.push({ at: summary.ranAt, task: 'RE-5', calls: results.length, usd: summary.usd, command: summary.command });
+        writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2) + '\n');
+
+        expect(results).toHaveLength(picked.length);
         expect(ledger.total_usd).toBeLessThanOrEqual(5);
     }, 600_000);
 });

@@ -1,0 +1,74 @@
+{
+  "ranAt": "2026-09-19T08:19:28.166Z",
+  "model": "deepseek-chat",
+  "sections": 61,
+  "refusedWithoutCall": 1,
+  "calls": 10,
+  "accepted": 10,
+  "none": 0,
+  "rejected": 0,
+  "usd": 0.0039,
+  "command": "RUN_EDITOR_AI=charts npx vitest run eval/editorAi.live.test.ts",
+  "outcomes": [
+    {
+      "file": "baseline-company-aapl.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Metric | Value |\n| :--- | :--- |\n| Advertising Revenue (Search Ads) | $6.8 Bn |\n| Content Licensing Revenue (TV+/Music) | $12.3 Bn |\n| EU Regulatory Fine Paid (Music Streaming) | €1.84 Bn |"
+    },
+    {
+      "file": "baseline-company-nvda.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Metric | Value |\n|---|---|\n| FY2025 DC revenue | $130.5B |\n| FY2026 DC revenue low | $150B |\n| FY2026 DC revenue high | $160B |\n| Street consensus low | $140B |\n| Street consensus high | $150B |\n| Broadcom custom AI revenue FY2024 | $12.2B |\n| Broadcom custom AI TAM low 2027 | $60B |\n| Broadcom custom AI TAM high 2027 | $90B |"
+    },
+    {
+      "file": "baseline-company-aapl.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Scenario | Revenue loss |\n| --- | --- |\n| Severe | $8–12 billion |\n| Moderate | $3–6 billion |"
+    },
+    {
+      "file": "baseline-company-nvda.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Metric | Value |\n| --- | --- |\n| Q4 FY2025 Data Center revenue | $35.6 billion |\n| Q1 FY2026 Data Center revenue guidance | $31.0 billion |\n| FY2026 Data Center revenue estimate | $155–$165 billion |\n| FY2026 Street consensus | $140–$150 billion |\n| Implied annualized run-rate | ~$142 billion |\n| Data Center GPU TAM | $180–$200 billion |"
+    },
+    {
+      "file": "baseline-comparative-amd-intc.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Label | Value |\n|---|---|\n| AMD unit share Semianalysis | 23.5-23.6% |\n| AMD unit share Mercury | 27.6% |\n| AMD revenue share Q4 2024 | 24.2% |\n| AMD revenue share Q3 2024 | 25.6% |\n| Intel unit share Semianalysis | 76.4-76.5% |\n| Intel unit share Mercury | 72.4% |\n| Intel revenue share Mercury | 75.8% |"
+    },
+    {
+      "file": "baseline-macro-fed-nim.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Scenario | NIM impact |\n| --- | --- |\n| Money centers rate cut | 3-5 bps |\n| Regionals rate cut | 10-18 bps |\n| Money centers 2019 cuts | 2-5 bps |\n| Regionals 2019 cuts | 5-12 bps |\n| Bull case money centers | 10-15 bps |\n| Bull case regionals | 30-50 bps |\n| Bear case money centers | 5-10 bps |"
+    },
+    {
+      "file": "baseline-comparative-amd-intc.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Metric | Value |\n| --- | --- |\n| AMD server CPU revenue share Q4 2024 | 24.2% |\n| AMD server CPU revenue share Q3 2024 | 25.6% |\n| AMD Q4 2024 unit share (Semianalysis) | 23.5-23.6% |\n| AMD Q4 2024 unit share (Mercury) | 27.6% |\n| FY2024 data center GPU revenue | $5.0 billion |\n| FY2025 GPU revenue guidance | $7.0 billion or more |\n| AMD 2025 GPU revenue consensus low | $7.0 billion |\n| AMD 2025 GPU revenue consensus high | $8.0 billion |"
+    },
+    {
+      "file": "baseline-macro-fed-nim.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Scenario | NIM Impact |\n| --- | --- |\n| Regional 100 bps parallel cut | -10 to -18 bps |\n| Money center 100 bps parallel cut | -3 to -5 bps |\n| Money center 2019 cycle decline | 2–5 bps |\n| Regional 2019 deposit costs decline | 15–20 bps |\n| Regional 2019 loan yields decline | 20–30 bps |\n| Money center 2019 deposit costs repricing | 18–25 bps |\n| Money center 2019 loan yields decline | 10–15 bps |"
+    },
+    {
+      "file": "baseline-thematic-ai-capex.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Metric | Value |\n| --- | --- |\n| NVIDIA Data Center revenue growth | +94% YoY |\n| TSMC CoWoS revenue growth | +65% |\n| Azure AI revenue contribution | ~15% |\n| AWS AI | ~12% |\n| CapEx growth | +55–79% |\n| MSFT P/E | 22.84x |\n| MI300X DC GPU growth | +50% |\n| AVGO custom AI ASICs revenue | ~35% |"
+    },
+    {
+      "file": "baseline-thematic-ai-capex.md",
+      "ok": true,
+      "reason": "",
+      "table": "| Metric | Value |\n|---|---|\n| Capital expenditures increase | 62% |\n| Microsoft P/E | 22.84x |\n| Microsoft market capitalization | $2.855 trillion |\n| CPI | 335.123 Index points |\n| Unemployment | 4.2% |\n| CPI inflation | 2.95% |"
+    }
+  ]
+}

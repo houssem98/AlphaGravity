@@ -175,14 +175,22 @@ export function barGeometry(values: number[], width: number): { bars: BarBox[]; 
     };
 }
 
+// A value as a whole number token: "30.5" must not match inside "130.5" or
+// "30.55", while "73" still matches "73.0%" and "1024" matches "1,024".
+function valuePattern(value: number): RegExp {
+    const [int, dec] = String(Math.abs(value)).split('.');
+    const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',?');
+    const tail = dec ? `\\.${dec}0*` : '(?:\\.0+)?';
+    return new RegExp(`(?<![\\d.,])${grouped}${tail}(?![\\d]|[.,]\\d)`);
+}
+
 // The QA gate: every plotted value must be findable in the report text.
 // Returns one message per violation, empty when the exhibits are clean.
 export function exhibitValueViolations(markdown: string, specs: ExhibitSpec[]): string[] {
     const out: string[] = [];
     for (const spec of specs) {
         for (const bar of spec.bars) {
-            const digits = String(Math.abs(bar.value));
-            if (!markdown.includes(digits)) {
+            if (!valuePattern(bar.value).test(markdown)) {
                 out.push(`"${spec.title}" plots ${bar.label}=${bar.value}, which is not in the report text`);
             }
         }
