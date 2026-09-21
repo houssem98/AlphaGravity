@@ -50,17 +50,55 @@ without the waitlist. The APIs say otherwise, and the APIs win:
 | OpenRouter `/api/v1/models` | **HTTP 200, 446 models, zero matching `/jev\|typesafe/`** | **does not serve Jev.** The no-waitlist claim is false |
 | Cloudflare Workers AI | documents `typesafe/jev`, version `jev-1.13.0`, third-party | real route; needs a Cloudflare account id + API token |
 
-So the patch in G2 is **not** a one-line URL swap. Cloudflare's
-`/client/v4/accounts/$ID/ai/run/typesafe/jev` takes its own request and response
-shape, so reaching it means a URL change **plus** a body adapter whose size has
-not been measured. Sizing that adapter is the first thing JEV-2 does if E-KEY
-resolves toward Cloudflare.
+JEV-1 warned here that reaching Cloudflare therefore meant a URL change plus a
+body adapter of unmeasured size. **JEV-2 measured it and that warning was too
+pessimistic** — see "The Cloudflare adapter, sized" below. The warning is kept
+rather than deleted because it is what the loop believed when it asked the user
+to choose a route.
 
 **What upstream actually measured.** Median task time 9.450s → 7.092s (25%),
 browser protocol calls 1,092 → 101, Google Flights Zürich→London 7.1s, Wikipedia
 2.798s, hotel filter 1.896s. The success rate behind those numbers is **three
 repeats of one task on one browser profile**. That is a demo, not a reliability
 benchmark, and this ledger never cites it as one.
+
+**The dependency surface, measured 2026-09-21 from `pyproject.toml` and PyPI.**
+`jev-ultrafast` is not one package. It requires `browser-harness==0.1.13`, which
+in turn hard-pins `cdp-use==1.4.5`, `fetch-use==0.4.0`, `pillow==12.3.0` and
+`websockets==15.0.1`. Two consequences:
+
+- **It may not share gravity-api's venv.** That venv runs `websockets 16.0`, and
+  `requirements.txt` carries `websockets>=12.0  # Binance live market WS streams`.
+  `browser-harness`'s `==15.0.1` would **downgrade the package the live market
+  data path depends on**. `pillow` would move 12.2.0 → 12.3.0 as well. So jev
+  gets its **own `uv` venv and runs out-of-process**, called as a subprocess that
+  returns JSON — which is also the simpler design, since it drives a browser.
+- **`browser-harness` drives a real Chrome over CDP**, not Playwright, and
+  describes itself as controlling "your real browser". There is no headless
+  server story here. Combined with Fly being invoice-blocked, this work is
+  local-only and is not a prod ingestion path in its current form.
+
+Host env checked: Python 3.12.10 (upstream needs ≥3.12), `uv` 0.12.3, `httpx`
+0.28.1 and `h2` 4.3.0 already present.
+
+**The Cloudflare adapter, sized 2026-09-21 — smaller than §1 first warned.** The
+Cloudflare model page documents the *same* systemone contract: `state` +
+`questions` in, `answers` with `choice` / `probabilities` / `confidence` out. So
+the fork is not a body rewrite. Measured delta, all inside `model.py`:
+
+1. the URL, currently the literal `https://api.typesafe.ai/v1/systemone` at one
+   call site in `choose()`, becomes `…/client/v4/accounts/$ID/ai/run/typesafe/jev`;
+2. the bearer becomes `CLOUDFLARE_API_TOKEN` — `post_json` already sends
+   `Authorization: Bearer …`, so it needs no change;
+3. Cloudflare wraps replies in `{result, success, errors, messages}`, so
+   `result["answers"]` and `result["model"]` must be read one level down. `model`
+   is the only field that may be absent, and `agent.py` never reads it — only
+   `decision["usage"]`, `["probabilities"]`, `["confidence"]`, `["latency_ms"]`.
+
+Roughly six lines at one call site, not an adapter. **Unverified**: whether
+Cloudflare accepts `state` as an *object* (upstream sends `{page, elements,
+recent_actions}`; the documented example passes a string). That cannot be settled
+without a token, and it is the one thing that could still make this expensive.
 
 **Declared upstream limitations, verbatim in scope terms:** no shadow roots, no
 frames, no canvas, no file upload, no pop-up tabs, no nested scrolling, no custom
@@ -179,8 +217,12 @@ owner task in §7 is still `[ ]` reports KNOWN and does not exit non-zero.
       anything. Escalate with the two routes, their prices and the patch diff.
       `review: human` · `ceiling: 3`
 - [ ] **JEV-2 · Vendor it, read it, adapt it, run it offline.** Bring
-      jev-ultrafast in under `services/gravity-api` via `uv`, read every file
-      that enters, and drive one fixed local fixture page to `done`. No live
+      jev-ultrafast in via `uv` **into its own isolated venv, never
+      gravity-api's** — `browser-harness` pins `websockets==15.0.1` against the
+      16.0 the Binance market WS path runs on (§1) — and call it
+      out-of-process. Read every file that enters, and drive one fixed local
+      fixture page to `done`. Upstream ships `jev_ultrafast/static/fixture.html`
+      and `tests/test_agent.py`; use them rather than authoring a fixture. No live
       site yet. **Now also owns R1**, because E-KEY resolved to Cloudflare on
       2026-09-21 and a decision call needs the adapter: size the request and
       response shapes against
@@ -236,6 +278,25 @@ Escalations: `- ESCALATION · JEV-n · <what was asked, what came back>`
   needs a CF account id + token **and** the E-FORK body adapter; (c) decline, and close
   this path per §9 — `docs/AGENT_REACH_ROADMAP.md` R5 then stays red with no reader.
   The loop halts here on escalation, not on TARGET.
+- JEV-2 · iter 1 · R1 KNOWN, R2 KNOWN · vendor review done in the scratchpad clone, nothing
+  entered the repo. Upstream is 38 files; the runtime package is 8 (~1,000 lines):
+  `agent.py` 194, `browser.py` 194, `model.py` 198, `demo.py` 145, `questions.py` 26,
+  `snapshot.js` 107, `static/app.js` 244, `__init__.py` 6. Read in full: `model.py`,
+  `questions.py`, `.env.example`, `pyproject.toml`, `__init__.py`; read by grep for the
+  points that matter: `agent.py` (consumes `decision["usage"|"probabilities"|"confidence"|
+  "latency_ms"]`, never `decision["model"]`), `browser.py` (CDP via `browser_harness`).
+  **Cloudflare adapter sized: ~6 lines at one call site in `model.py`, not a body rewrite** —
+  the CF model page documents the same `state`+`questions` → `answers{choice,probabilities,
+  confidence}` contract, so only the URL, the bearer env var and CF's
+  `{result,success,errors,messages}` envelope differ. This CORRECTS the JEV-1 entry's
+  "unmeasured body adapter". One thing stays unverified without a token: CF's documented
+  example passes `state` as a string while upstream sends an object.
+  **Dependency conflict found:** `browser-harness==0.1.13` hard-pins `websockets==15.0.1`;
+  gravity-api runs 16.0 under `websockets>=12.0  # Binance live market WS streams`, so
+  sharing that venv would downgrade the live market data path. Also pulls `cdp-use==1.4.5`,
+  `fetch-use==0.4.0`, `pillow==12.3.0` (installed 12.2.0). Resolution: isolated `uv` venv,
+  out-of-process, logged under §10 E-DEP. Host env fine — Python 3.12.10, uv 0.12.3.
+  · fail: shared-venv-would-downgrade-binance-websockets
 - **ESCALATION RESOLVED · JEV-1 · the user chose (b) Cloudflare Workers AI on
   2026-09-21.** That authorises E-FORK. Two consequences recorded rather than assumed:
   (i) **R1's owner moved JEV-1 → JEV-2.** On the Cloudflare route a decision call is
@@ -283,6 +344,14 @@ Halt and ask, never decide alone:
 - **E-VENDOR** — every upstream file entering the repo, per §4 of
   `docs/LOOP_CONVENTIONS.md`.
 - **E-DEP** — any new npm or Python dependency beyond the vendored package.
+  **Raised 2026-09-21:** the vendored package is five, not one —
+  `jev-ultrafast` + `browser-harness==0.1.13` + `cdp-use==1.4.5` +
+  `fetch-use==0.4.0` + `pillow==12.3.0` + `websockets==15.0.1`, all hard-pinned.
+  Resolved *within* the loop by isolation rather than by asking, because an
+  isolated venv adds nothing to gravity-api's dependency set and therefore is
+  not a new dependency of this repo's services. If isolation ever stops holding
+  — if anything wants these in `requirements.txt` — that is a fresh E-DEP and
+  the loop halts.
 - **E-DEPLOY** — anything requiring a Fly deploy. Fly is invoice-blocked; this
   work is local until that clears.
 - **E-SCOPE** — any request to point jev at a site with a login the user owns.
