@@ -329,6 +329,27 @@ Escalations: `- ESCALATION · JEV-n · <what was asked, what came back>`
   literal as `` `^\s*${p}` ``, where `\s` is just "s" and `` is a backspace, so the
   detector matched nothing and two R9 cases failed. Fixed to `` `^\s*${p}\b` ``.
   Probe now 2/9 green, 7 KNOWN, 0 RED, exit 0. · fail: template-literal-escape-in-detector
+- JEV-2 · iter 3 · R1 KNOWN, R2 KNOWN, R4 green, R9 green · **upstream's own suite passes
+  against the isolated install: 31 passed in 0.71s**, offline, no credentials. A first run
+  showed 4 failed / 27 passed, all four `ModuleNotFoundError: No module named 'examples'`
+  — a cwd artifact, not a package defect; re-run with the clone as rootdir, 31/31.
+  **Independent confirmation of the shim's seam:** upstream's own tests stub the model with
+  `monkeypatch.setattr(model, "post_json", post)` at five call sites. Replacing that module
+  global is the seam upstream itself tests through, not a trick this loop invented.
+  **JEV-2 cannot close, and the reason is now precise rather than assumed.** R2 requires
+  driving a fixture page to `status == "done"`. Upstream's `scripts/smoke.py` documents
+  itself as "Explicit live smoke: local fixtures + paid model APIs. Not run by pytest." —
+  the fixture drive needs a real decision call, so it needs the Cloudflare token. Offline
+  testing cannot reach it, and JEV-2 is at its `ceiling: 3`.
+  · fail: fixture-drive-needs-paid-decision-call
+- **ESCALATION · JEV-2 · every remaining task is blocked on one credential.** JEV-3 through
+  JEV-8 each need a working Jev decision call or the reader that a decision call produces,
+  and JEV-2's last row needs one too. `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
+  are absent. Per §9 the loop stops here and says which condition fired — this is not
+  TARGET and not STALL; it is a hard block on user-only input, and LOOP_CONVENTIONS §6
+  says to name exactly what is needed rather than tick idly. What is needed is those two
+  values in `services/jev-reach/.env`. Everything that could be built without them has
+  been: the redirect, its 10 offline tests, the isolated venv, the R9 guard, and the probe.
 - **ESCALATION RESOLVED · JEV-1 · the user chose (b) Cloudflare Workers AI on
   2026-09-21.** That authorises E-FORK. Two consequences recorded rather than assumed:
   (i) **R1's owner moved JEV-1 → JEV-2.** On the Cloudflare route a decision call is
