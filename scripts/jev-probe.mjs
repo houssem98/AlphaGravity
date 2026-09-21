@@ -26,7 +26,15 @@ const selfCheck = args.includes('--self-check');
 // §6 row -> the §7 task that owns it. A row is fatal only once its owner is ticked.
 // A row must be owned by the task that can MEASURE it, not the task that motivates
 // it: R7's counter is built by JEV-7, so JEV-3 closing must not arm it.
-const OWNER = { R1: 'JEV-1', R2: 'JEV-2', R3: 'JEV-3', R4: 'JEV-4', R5: 'JEV-5', R6: 'JEV-6', R7: 'JEV-7', R8: 'JEV-8' };
+//
+// R1 moved JEV-1 -> JEV-2 when the user resolved E-KEY toward Cloudflare Workers AI.
+// JEV-1 measures which routes exist; it cannot make a decision call, because on the
+// Cloudflare route that call needs the body adapter JEV-2 builds. Leaving R1 on JEV-1
+// would arm it the moment JEV-1 ticked and halt the loop on the absence of an
+// instrument that does not exist yet — the same ordering fault scripts/reach-probe.mjs
+// records for R5 moving AR-4 -> AR-5. The §6 assertion text is unchanged and R1 must
+// still be green before the JEV-8 sweep.
+const OWNER = { R1: 'JEV-2', R2: 'JEV-2', R3: 'JEV-3', R4: 'JEV-4', R5: 'JEV-5', R6: 'JEV-6', R7: 'JEV-7', R8: 'JEV-8' };
 
 // Fixed targets. Changing one changes what the gate grades, so they live here and
 // not at the call sites. The Jev endpoint is upstream's, hardcoded in its model.py.
@@ -149,7 +157,9 @@ async function rowR1() {
     }
 
     if (!haveDirect && !haveGateway) {
-        record('R1', false, 'no TYPESAFE_API_KEY and no gateway key — §10 E-KEY, the user decides');
+        // E-KEY resolved to Cloudflare on 2026-09-21, so the open question is no longer
+        // "which route" but "where is the token" — say the thing that is actually missing.
+        record('R1', false, `route decided: Cloudflare ${CF_MODEL}; CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN absent`);
         return;
     }
     // A key exists. The route is only proven by a 200 on a real decision call, and
@@ -227,7 +237,12 @@ function runSelfCheck() {
         ['every §6 row has an owner task', Object.keys(OWNER).length === 8],
         ['owners name real §7 tasks', Object.values(OWNER).every(id => new RegExp(`\\b${id}\\b`).test(ledger))],
         ['a red row with an open owner is KNOWN', !taskClosed('JEV-9')],
-        ['R1 owner is the gate task', OWNER.R1 === 'JEV-1'],
+        // Not "R1 is owned by the gate": R1 is owned by whichever task can MAKE a
+        // decision call, and the ledger must say why it moved. Both halves asserted,
+        // so a silent re-point fails here.
+        ['R1 owner is the task that can measure it', OWNER.R1 === 'JEV-2'],
+        ['the ledger records the R1 ownership move', /R1 .*(moved|owner).*JEV-2|JEV-1 -> JEV-2/.test(ledger)],
+        ['no row is owned by a task that cannot exist', Object.values(OWNER).every(id => /^JEV-[1-8]$/.test(id))],
         ['401 counts as reachable-but-gated', classifyRoute(401) === 'reachable, needs key'],
         ['405 counts as reachable POST-only', classifyRoute(405) === 'reachable, POST-only'],
         ['404 is not mistaken for a live route', classifyRoute(404) === 'endpoint not found'],

@@ -159,7 +159,7 @@ owner task in §7 is still `[ ]` reports KNOWN and does not exit non-zero.
 
 | Row | Assertion | Owner |
 |---|---|---|
-| R1 | A Jev decision call returns HTTP 200 for a fixed minimal payload, and the probe prints which route served it (`typesafe` \| `openrouter`) and the measured cost. Absent a key, R1 is RED and the loop escalates — it never stubs. | JEV-1 |
+| R1 | A Jev decision call returns HTTP 200 for a fixed minimal payload, and the probe prints which route served it (`typesafe` \| `cloudflare`) and the measured cost. Absent a key, R1 is RED and the loop escalates — it never stubs. **Owner moved JEV-1 → JEV-2** on 2026-09-21 when E-KEY resolved to Cloudflare: JEV-1 can measure which routes exist, but the decision call itself needs JEV-2's body adapter. Assertion text unchanged. | JEV-2 |
 | R2 | `jev_ultrafast.Agent` imports and drives a local browser to `status == "done"` on one fixed offline fixture page, no network beyond the model calls. | JEV-2 |
 | R3 | For a fixed bot-walled URL that keyless Jina 403s on, the jev reader returns ≥2 KB of text within 60s, and that text contains a pre-registered literal string from the page. | JEV-3 |
 | R4 | `DONE` is never trusted: the probe asserts a jev result carrying `status == "done"` with empty or fixture-mismatched text is rejected by the independent check and reported as rejected, not as success. | JEV-4 |
@@ -172,16 +172,22 @@ owner task in §7 is still `[ ]` reports KNOWN and does not exit non-zero.
 
 ## 7. Tasks
 
-- [ ] **JEV-1 · The gate.** Write `scripts/jev-probe.mjs` with all eight rows,
+- [x] **JEV-1 · The gate.** Write `scripts/jev-probe.mjs` with all eight rows,
       R1 live and R2-R8 reporting KNOWN against their open owners. Measure the
       Jev route: try `api.typesafe.ai` with any existing key, then determine
       exactly what an OpenRouter route costs in patch surface. Do not buy
       anything. Escalate with the two routes, their prices and the patch diff.
       `review: human` · `ceiling: 3`
-- [ ] **JEV-2 · Vendor it, read it, run it offline.** Bring jev-ultrafast in
-      under `services/gravity-api` via `uv`, read every file that enters, and
-      drive one fixed local fixture page to `done`. No live site yet.
-      `ceiling: 3`
+- [ ] **JEV-2 · Vendor it, read it, adapt it, run it offline.** Bring
+      jev-ultrafast in under `services/gravity-api` via `uv`, read every file
+      that enters, and drive one fixed local fixture page to `done`. No live
+      site yet. **Now also owns R1**, because E-KEY resolved to Cloudflare on
+      2026-09-21 and a decision call needs the adapter: size the request and
+      response shapes against
+      `/client/v4/accounts/$ID/ai/run/typesafe/jev` before writing anything, and
+      report the diff as E-FORK. The decision call is blocked until
+      `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` exist; the
+      vendor-read-and-size half is not blocked. `ceiling: 3`
 - [ ] **JEV-3 · The reader.** One function: URL in, page text out, typed failure
       on block. Wired behind the existing GET → Jina → Firecrawl chain as the
       last arm only. Prove R3 on the pre-registered bot-walled URL. `ceiling: 4`
@@ -229,8 +235,24 @@ Escalations: `- ESCALATION · JEV-n · <what was asked, what came back>`
   output free, no free tier; (b) Cloudflare Workers AI `typesafe/jev`, available now,
   needs a CF account id + token **and** the E-FORK body adapter; (c) decline, and close
   this path per §9 — `docs/AGENT_REACH_ROADMAP.md` R5 then stays red with no reader.
-  The loop halts here on escalation, not on TARGET. JEV-1 stays `[ ]`: it is
-  `review: human` and the human has not reviewed.
+  The loop halts here on escalation, not on TARGET.
+- **ESCALATION RESOLVED · JEV-1 · the user chose (b) Cloudflare Workers AI on
+  2026-09-21.** That authorises E-FORK. Two consequences recorded rather than assumed:
+  (i) **R1's owner moved JEV-1 → JEV-2.** On the Cloudflare route a decision call is
+  impossible until the body adapter exists, and the adapter is JEV-2's work. Leaving R1
+  on JEV-1 would have armed it the instant JEV-1 ticked and halted the loop on a missing
+  instrument — the ordering fault `scripts/reach-probe.mjs` records for R5 moving
+  AR-4 → AR-5. The §6 assertion text is unchanged, R1 must still be green before the
+  JEV-8 sweep, and `scripts/jev-probe.mjs --self-check` now asserts both the new owner
+  and that this ledger documents the move, so a silent re-point fails the checker.
+  Self-checks 18 → 20: the single case `R1 owner is the gate task` was replaced by
+  three — owner-is-the-task-that-can-measure-it, ledger-records-the-move, and
+  no-row-owned-by-a-task-that-cannot-exist. That is the one check removed in this
+  loop's history, and it was removed because it asserted a fact this escalation
+  changed; `gate-guard` reports the file clean. (ii) **JEV-1 ticks; the loop is not
+  unblocked.**
+  `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are still absent from the repo, so
+  JEV-2 proceeds only as far as vendor-read-and-size until the user supplies them.
 
 ---
 
