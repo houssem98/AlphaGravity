@@ -34,7 +34,7 @@ const selfCheck = args.includes('--self-check');
 // instrument that does not exist yet — the same ordering fault scripts/reach-probe.mjs
 // records for R5 moving AR-4 -> AR-5. The §6 assertion text is unchanged and R1 must
 // still be green before the JEV-8 sweep.
-const OWNER = { R1: 'JEV-2', R2: 'JEV-2', R3: 'JEV-3', R4: 'JEV-4', R5: 'JEV-5', R6: 'JEV-6', R7: 'JEV-7', R8: 'JEV-8' };
+const OWNER = { R1: 'JEV-2', R2: 'JEV-2', R3: 'JEV-3', R4: 'JEV-4', R5: 'JEV-5', R6: 'JEV-6', R7: 'JEV-7', R8: 'JEV-8', R9: 'JEV-2' };
 
 // Fixed targets. Changing one changes what the gate grades, so they live here and
 // not at the call sites. The Jev endpoint is upstream's, hardcoded in its model.py.
@@ -64,8 +64,19 @@ const DEV_ARTIFACT = 'docs/reach-eval-dev.json';
 const HOLDOUT_ARTIFACT = 'docs/reach-eval-holdout.json';
 // R6: a jev fetch that cannot be bounded may not ship.
 const CAP_NAMES = ['JEV_MAX_MS', 'JEV_MAX_USD'];
-// The reader and its verifier, once JEV-3/JEV-4 build them.
-const READER = 'services/gravity-api/app/ingestion/sources/jev_reader.py';
+// jev runs in its OWN venv and its own process. It may not share gravity-api's,
+// because browser-harness pins websockets==15.0.1 against the 16.0 the Binance
+// market WS path needs. These paths moved out of services/gravity-api when JEV-2
+// measured that conflict; a gate still pointing at the abandoned path is a gate
+// that can never go green.
+const JEV_HOME = 'services/jev-reach';
+const SHIM = `${JEV_HOME}/jev_cf.py`;
+const SHIM_TESTS = `${JEV_HOME}/test_jev_cf.py`;
+const JEV_VENV = `${JEV_HOME}/.venv`;
+const READER = `${JEV_HOME}/reader.py`;
+// R9: the isolation invariant. gravity-api must never acquire these.
+const GRAVITY_REQS = 'services/gravity-api/requirements.txt';
+const FORBIDDEN_IN_GRAVITY = ['browser-harness', 'jev-ultrafast', 'cdp-use', 'fetch-use'];
 
 const ledger = readFileSync(LEDGER, 'utf8').replace(/\r\n/g, '\n');
 const taskClosed = (id) => new RegExp(`^- \\[x\\][^\\n]*\\b${id}\\b`, 'im').test(ledger);
@@ -170,9 +181,32 @@ async function rowR1() {
 // ------------------------------------------------------- R2..R8 (armed by §7)
 
 function rowR2() {
-    const vendored = existsSync('services/gravity-api/jev_ultrafast')
-        || existsSync('services/gravity-api/.venv/Lib/site-packages/jev_ultrafast');
-    record('R2', vendored, vendored ? 'jev_ultrafast present' : 'jev_ultrafast not vendored — §10 E-VENDOR before it lands');
+    const installed = existsSync(`${JEV_VENV}/Lib/site-packages/jev_ultrafast`);
+    const shimmed = existsSync(SHIM) && existsSync(SHIM_TESTS);
+    // Green needs the fixture drive too, which needs a Cloudflare token. Until then
+    // this reports how far the offline half got rather than claiming more than it has.
+    record('R2', false, installed && shimmed
+        ? `installed in ${JEV_VENV}, shim + offline tests present; fixture drive still needs CLOUDFLARE_API_TOKEN`
+        : `not installed in ${JEV_VENV}${shimmed ? '' : `, no shim at ${SHIM}`}`);
+}
+
+/** The isolation invariant: gravity-api must never acquire browser-harness's pins. */
+export function gravityIsClean(requirements) {
+    // Escaped for the TEMPLATE LITERAL, not the regex: `\s` in a template literal is
+    // just "s" and `\b` is a backspace character, so the single-backslash form built
+    // /^s*browser-harness\x08/ and matched nothing. The self-check caught it.
+    return FORBIDDEN_IN_GRAVITY.filter(p => new RegExp(`^\\s*${p}\\b`, 'mi').test(requirements));
+}
+
+function rowR9() {
+    if (!existsSync(GRAVITY_REQS)) { record('R9', false, `${GRAVITY_REQS} missing`); return; }
+    const reqs = readFileSync(GRAVITY_REQS, 'utf8');
+    const leaked = gravityIsClean(reqs);
+    const wsPin = /^\s*websockets\s*==\s*15\./mi.test(reqs);
+    const ok = leaked.length === 0 && !wsPin;
+    record('R9', ok, ok
+        ? `${GRAVITY_REQS} free of ${FORBIDDEN_IN_GRAVITY.join(', ')}; websockets not pinned to 15.x`
+        : `isolation BROKEN: ${leaked.join(', ') || 'websockets pinned to 15.x'} — Binance market WS path at risk`);
 }
 
 function rowR3() {
@@ -234,7 +268,7 @@ function rowR8() {
 /** The checks that grade the checker: each must be makeable to fail. */
 function runSelfCheck() {
     const cases = [
-        ['every §6 row has an owner task', Object.keys(OWNER).length === 8],
+        ['every §6 row has an owner task', Object.keys(OWNER).length === 9],
         ['owners name real §7 tasks', Object.values(OWNER).every(id => new RegExp(`\\b${id}\\b`).test(ledger))],
         ['a red row with an open owner is KNOWN', !taskClosed('JEV-9')],
         // Not "R1 is owned by the gate": R1 is owned by whichever task can MAKE a
@@ -257,6 +291,11 @@ function runSelfCheck() {
         ['env parsing ignores an empty name', !envNames('TYPESAFE_API_KEY=\n').has('TYPESAFE_API_KEY')],
         ['the upstream Jev endpoint is the one the ledger cites', ledger.includes(JEV_DIRECT)],
         ['the text default needs no new key', ledger.includes(TEXT_MODEL)],
+        ['R9 catches a leaked browser-harness', gravityIsClean('browser-harness==0.1.13\n').length === 1],
+        ['R9 catches a leaked jev-ultrafast', gravityIsClean('jev-ultrafast\n').length === 1],
+        ['R9 ignores a prose mention of the package', gravityIsClean('# never add browser-harness here\n').length === 0],
+        ['R9 passes a clean requirements file', gravityIsClean('httpx>=0.27.0\nwebsockets>=12.0\n').length === 0],
+        ['the shim lives outside gravity-api', !SHIM.includes('gravity-api')],
     ];
     let bad = 0;
     for (const [name, ok] of cases) { console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${name}`); if (!ok) bad += 1; }
@@ -275,6 +314,7 @@ rowR5();
 rowR6();
 rowR7();
 rowR8();
+rowR9();
 
 const fatal = rows.filter(r => !r.ok && !r.known);
 const known = rows.filter(r => r.known);

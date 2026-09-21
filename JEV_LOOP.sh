@@ -10,7 +10,7 @@
 # The raw form still works: /loop $(tail -1 JEV_LOOP.sh)
 #
 # Ledger:   docs/JEV_REACH_ROADMAP.md  (tasks JEV-1..JEV-8, gaps G1-G6,
-#           rows R1-R8 in §6, budget §4, escalations §10, loop graph §12)
+#           rows R1-R9 in §6, budget §4, escalations §10, loop graph §12)
 # Contract: docs/LOOP_CONVENTIONS.md — done-criteria, truth rules, repo hard
 #           constraints, escalation, cadence, stop conditions, persistence.
 #           The prompt below carries only what is true of THIS loop.

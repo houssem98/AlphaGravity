@@ -1,6 +1,6 @@
 # JEV_REACH_ROADMAP — browser-use/jev-ultrafast in alphagravity
 
-Ledger for `JEV_LOOP.sh`. Tasks JEV-1..JEV-8, gaps G1-G6, rows R1-R8 in §6.
+Ledger for `JEV_LOOP.sh`. Tasks JEV-1..JEV-8, gaps G1-G6, rows R1-R9 in §6.
 Contract: `docs/LOOP_CONVENTIONS.md`. Doctrine: `~/.claude/LOOP_SPEC.md`.
 
 ---
@@ -95,7 +95,10 @@ the fork is not a body rewrite. Measured delta, all inside `model.py`:
    is the only field that may be absent, and `agent.py` never reads it — only
    `decision["usage"]`, `["probabilities"]`, `["confidence"]`, `["latency_ms"]`.
 
-Roughly six lines at one call site, not an adapter. **Unverified**: whether
+Roughly six lines at one call site, not an adapter. **And JEV-2 then found that
+even those six need not be a fork**: `post_json` is a module global called bare at
+both call sites, so `services/jev-reach/jev_cf.py` replaces the global and upstream
+stays pristine, installed from a pinned git ref. **Unverified**: whether
 Cloudflare accepts `state` as an *object* (upstream sends `{page, elements,
 recent_actions}`; the documented example passes a string). That cannot be settled
 without a token, and it is the one thing that could still make this expensive.
@@ -127,6 +130,9 @@ without a paid subscription. Firecrawl was measured reading PDFs and Reuters at
 | Pre-registered split | `scripts/reach-queries.json` |
 | Sibling kill authority | `scripts/reach-probe.mjs` |
 | The loop this unblocks | `docs/AGENT_REACH_ROADMAP.md` (R5 red, STOPPED) |
+| jev home (isolated venv, out-of-process) | `services/jev-reach` |
+| Cloudflare redirect shim | `services/jev-reach/jev_cf.py` |
+| Shim's offline tests | `services/jev-reach/test_jev_cf.py` |
 | Python host service | `services/gravity-api` |
 | Ingestion entry | `pipeline.py`, source `news.py` |
 | Loop contract | `docs/LOOP_CONVENTIONS.md` |
@@ -205,6 +211,7 @@ owner task in §7 is still `[ ]` reports KNOWN and does not exit non-zero.
 | R6 | Every jev fetch is bounded: exceeding the per-fetch wall-clock or dollar cap aborts and returns a typed failure, proven by a forced-timeout fixture. | JEV-6 |
 | R7 | A URL the plain GET path already reads never reaches jev — proven by a counter the probe reads, asserting 0 browser calls on an all-reachable batch. | JEV-7 |
 | R8 | The 8-query holdout runs once, at the sweep, unmodified, and its numbers are pasted into §8. | JEV-8 |
+| R9 | **The isolation invariant.** `services/gravity-api/requirements.txt` never names `browser-harness`, `jev-ultrafast`, `cdp-use` or `fetch-use`, and never pins `websockets` to 15.x. Added by JEV-2 on 2026-09-21 after measuring that `browser-harness`'s `websockets==15.0.1` would downgrade the 16.0 the Binance market WS path runs on. Added, not weakened: it guards a failure this loop could otherwise cause in a service it does not own. | JEV-2 |
 
 ---
 
@@ -297,6 +304,31 @@ Escalations: `- ESCALATION · JEV-n · <what was asked, what came back>`
   `fetch-use==0.4.0`, `pillow==12.3.0` (installed 12.2.0). Resolution: isolated `uv` venv,
   out-of-process, logged under §10 E-DEP. Host env fine — Python 3.12.10, uv 0.12.3.
   · fail: shared-venv-would-downgrade-binance-websockets
+- JEV-2 · iter 2 · R1 KNOWN, R2 KNOWN, R4 green, R9 green · **no fork was needed.**
+  `post_json` is a module global called bare at both call sites in `model.py` (lines 119
+  and 170), so replacing `jev_ultrafast.model.post_json` redirects the decision call and
+  leaves upstream pristine. E-FORK therefore does not fire: `services/jev-reach/jev_cf.py`
+  is 40 lines that delegate to upstream's own `post_json` for HTTP, retries and HTTP/2
+  rather than reimplementing them. Installed from a pinned git ref
+  (`1231850a0bf1a0c0341fe408ef1668dbbfdfac46`) into an isolated `uv` venv at
+  `services/jev-reach/.venv`, which is gitignored — so no upstream file entered the repo
+  and E-VENDOR does not fire either. **Isolation verified by measurement, not assumed:**
+  gravity-api's venv still reports `websockets 16.0` / `pillow 12.2.0`; jev-reach's
+  reports `15.0.1` / `12.3.0`. `Agent(url, goals, *, record_dir, screenshots)` imports and
+  `jev_cf.install()` routes. Offline tests `services/jev-reach/test_jev_cf.py` **10 passed
+  in 0.44s**, no credentials and no network: URL rewritten, CF token swapped in, body
+  forwarded unchanged, envelope unwrapped, `success: false` raised rather than unwrapped
+  into something shaped like answers, text-model call passed through, and the upstream URL
+  literal pinned against `inspect.getsource(model.choose)` so upstream drift cannot
+  silently un-route the redirect.
+  **Probe repointed and a new row added.** R2/R3's paths still named
+  `services/gravity-api`, which the isolation decision abandoned — a gate pointing at an
+  abandoned path can never go green. Repointed to `services/jev-reach`, and **R9 added**
+  to guard the isolation invariant. Self-checks 20 → 25.
+  **The self-check caught its own author:** `gravityIsClean` built its regex in a template
+  literal as `` `^\s*${p}` ``, where `\s` is just "s" and `` is a backspace, so the
+  detector matched nothing and two R9 cases failed. Fixed to `` `^\s*${p}\b` ``.
+  Probe now 2/9 green, 7 KNOWN, 0 RED, exit 0. · fail: template-literal-escape-in-detector
 - **ESCALATION RESOLVED · JEV-1 · the user chose (b) Cloudflare Workers AI on
   2026-09-21.** That authorises E-FORK. Two consequences recorded rather than assumed:
   (i) **R1's owner moved JEV-1 → JEV-2.** On the Cloudflare route a decision call is
@@ -339,8 +371,14 @@ Halt and ask, never decide alone:
 - **E-KEY** — any `TYPESAFE_API_KEY`, OpenRouter balance, or gateway account.
   Price is known ($0.042/1M input, no free tier); the decision is not the loop's.
 - **E-FORK** — the hardcoded-URL patch plus the Cloudflare body adapter, because
-  it is a code change to a third-party file this repo would then own, and it is
-  larger than one line.
+  it is a code change to a third-party file this repo would then own.
+  **Did not fire, 2026-09-21.** JEV-2 found `post_json` is a module global called
+  bare at both call sites, so the redirect lives entirely in this repo's own
+  `services/jev-reach/jev_cf.py` and upstream is installed unmodified from a
+  pinned ref. No third-party file is edited, so there is nothing to own. If that
+  ever stops being true — if upstream inlines the request or renames the function
+  — E-FORK fires again, and the test pinning the URL literal against
+  `inspect.getsource(model.choose)` is what will notice.
 - **E-VENDOR** — every upstream file entering the repo, per §4 of
   `docs/LOOP_CONVENTIONS.md`.
 - **E-DEP** — any new npm or Python dependency beyond the vendored package.
