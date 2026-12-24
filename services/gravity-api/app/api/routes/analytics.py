@@ -350,3 +350,44 @@ async def get_guidance_vs_actuals(
             for r in results
         ],
     }
+
+
+@router.get("/sentiment/company/{mention}")
+async def company_sentiment(mention: str, period: str = Query(default="latest")):
+    """
+    Sentiment for any SEC registrant, scored from its own filings.
+
+    The route `/sentiment/{ticker}` above answers 404 unless someone has already
+    POSTed the exact document to `/sentiment/score` with a `document_id` the
+    caller had to know. Nothing in the product ever does, so that endpoint
+    returned "no sentiment score for X" for every company equally — not because
+    of a company list, but because no source of text was ever connected to the
+    engine.
+
+    This route connects one. Mention -> entity verdict -> latest annual and
+    quarterly filing from sec.gov -> narrative Items -> sentence scoring, with
+    the evidence quoted and cited to the filing it came from.
+
+    `mention` may be a ticker, a company name, or a registrant's legal name. An
+    ambiguous name is REPORTED as ambiguous with its candidates rather than
+    resolved to the more famous match.
+
+    Always 200. The status field carries the outcome — `success`,
+    `insufficient_data`, `ambiguous_entity`, `conflicting_evidence` or `error` —
+    because "this company has not filed enough narrative text to score" is an
+    answer, and an HTTP error code would make the client render it as a fault.
+    """
+    from app.core.analytics.company_sentiment import CompanySentiment
+    from app.core.skills.contract import Period
+    from app.dependencies import get_entity_resolver
+
+    resolver = await get_entity_resolver()
+    engine = _get_sentiment_engine()
+
+    from app.core.retrieval.edgar_search import EdgarSearch
+    from app.core.retrieval.edgar_text_search import EdgarTextSearch
+
+    edgar_text = EdgarTextSearch(EdgarSearch())
+    skill = CompanySentiment(resolver, edgar_text, engine)
+    result = await skill.analyze(mention, period=Period(label=period or "latest"))
+    return result.as_dict()

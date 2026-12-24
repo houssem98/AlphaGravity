@@ -252,6 +252,12 @@ class EdgarTextSearch:
                     "accn": accn,
                     "filed": filed or "",
                     "report": report or "",
+                    # EDGAR's own `primaryDocument` for this accession. It is
+                    # carried by name, not only baked into a URL, because it is
+                    # the authoritative answer to "which document IS the
+                    # filing" and the citation layer needs it as a fact rather
+                    # than as a string to parse back out of a path.
+                    "primary_document": doc,
                     "document_url": ARCHIVE_DOC_URL.format(
                         cik=int(cik), nodash=accn.replace("-", ""), doc=doc
                     ),
@@ -440,6 +446,12 @@ class EdgarTextSearch:
                 "period_end": filing["report"],
                 "item_id": section.item_id,
                 "section": section.name,
+                # SEC's `reportDate` for the filing as a whole — the period the
+                # 10-K or 10-Q covers. Distinct from `period_end` above, which
+                # this channel sets to the same value only because a prose
+                # passage has no period of its own narrower than its filing's.
+                "period_of_report": filing["report"],
+                "primary_document": filing.get("primary_document", ""),
                 "filing_url": filing_url(cik, accn),
                 "document_url": filing["document_url"],
                 "source_url": filing["document_url"],

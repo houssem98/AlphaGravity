@@ -90,6 +90,15 @@ export interface SecProvenance {
     accession_number?: string;
     cik?: number | string | null;
     url?: string;
+    // The two destinations, resolved on the backend from authoritative SEC
+    // metadata. Both are absent on a legacy payload and on a prose chunk.
+    primary_document?: string;
+    primary_document_url?: string;
+    filing_index_url?: string;
+    accession_nodash?: string;
+    period_of_report?: string;
+    form?: string;
+    filing_date?: string;
 }
 
 /**
@@ -135,4 +144,110 @@ export function canonicalSecUrl(p?: SecProvenance | null): string {
  *  present the link as "the filing" rather than as a company search. */
 export function hasExactFiling(p?: SecProvenance | null): boolean {
     return canonicalSecUrl(p) !== '';
+}
+
+// ── The two destinations — roadmap Phase 3 ────────────────────────────────
+//
+// `View filing` and `Filing details` are different pages, and the difference is
+// the point of this section:
+//
+//     View filing     -> the primary document, the 10-K a person reads
+//     Filing details  -> `<accession>-index.htm`, EDGAR's manifest
+//
+// The backend resolves both from authoritative SEC metadata and ships them as
+// explicit fields. Nothing here builds a URL from a ticker or a company name —
+// that construction is what put readers on
+// `browse-edgar?action=getcompany&CIK=EOG` while the exact accession was known,
+// and it is removed rather than re-ordered.
+
+/** `/Archives/edgar/data/<cik>/<18 digits>[/<document>]` — the only shape a
+ *  filing URL takes. Mirrors `_ARCHIVE_PATH_RE` in `sec_filing_resolver.py`. */
+const ARCHIVE_PATH_RE = /^\/Archives\/edgar\/data\/(\d{1,10})\/(\d{18})(?:\/([^/]+))?\/?$/;
+
+/** The filing identity encoded in an EDGAR archive URL, or null. */
+export function parseArchiveUrl(url?: string | null): {
+    cik: number;
+    accession: string;
+    document: string;
+} | null {
+    if (!url) return null;
+    let u: URL;
+    try {
+        u = new URL(url);
+    } catch {
+        return null;
+    }
+    if (!SEC_HOSTS.has(u.hostname)) return null;
+    const m = ARCHIVE_PATH_RE.exec(u.pathname);
+    if (!m) return null;
+
+    const [, cik, nodash, doc] = m;
+    const accession = `${nodash.slice(0, 10)}-${nodash.slice(10, 12)}-${nodash.slice(12)}`;
+    if (!isValidAccession(accession)) return null;
+
+    let document = '';
+    if (doc) {
+        if (/-index\.html?$/.test(doc)) {
+            // The index page names its own accession. Two halves describing
+            // different filings is a tampered URL, not a link.
+            if (doc.replace(/-index\.html?$/, '') !== accession) return null;
+        } else {
+            document = doc;
+        }
+    }
+    return { cik: Number(cik), accession, document };
+}
+
+/**
+ * Whether `url` sits inside the archive directory of exactly this filing.
+ *
+ * The check a host allow-list cannot make: a real sec.gov document belonging to
+ * a *different* accession is still the wrong document for this citation.
+ */
+export function belongsToFiling(
+    url?: string | null,
+    cik?: number | string | null,
+    accession?: string | null,
+): boolean {
+    const parsed = parseArchiveUrl(url);
+    const n = Number(cik);
+    if (!parsed || !Number.isInteger(n) || n <= 0 || !isValidAccession(accession)) return false;
+    return parsed.cik === n && parsed.accession === accession;
+}
+
+/**
+ * What **View filing** opens: the primary document, or '' meaning hide it.
+ *
+ * No fallback chain, deliberately. `document_url` is not a substitute — for an
+ * XBRL fact it is the companyconcept API response, for a dimensional one a
+ * multi-megabyte raw instance — and neither is "the filing" to a reader.
+ * Returning '' is an instruction to render no action, which is honest; the
+ * details link is still offered beside it.
+ */
+export function viewFilingUrl(p?: SecProvenance | null): string {
+    const url = p?.primary_document_url;
+    if (!isTrustedSecUrl(url) || isGenericEdgarUrl(url)) return '';
+    // When the identity is known the document must belong to it; when it is
+    // not, a trusted archive URL from the backend stands on its own.
+    const accession = p?.accession ?? p?.accession_number;
+    if (p?.cik && accession && !belongsToFiling(url, p.cik, accession)) return '';
+    // A directory or an index page is not a document, whatever field it arrived in.
+    return parseArchiveUrl(url)?.document ? (url as string) : '';
+}
+
+/**
+ * What **Filing details** opens: EDGAR's `-index.htm` manifest.
+ *
+ * Available for every filing with a valid CIK and accession, so this is the
+ * action that survives when the primary document could not be established.
+ */
+export function filingDetailsUrl(p?: SecProvenance | null): string {
+    if (!p) return '';
+    if (isTrustedSecUrl(p.filing_index_url) && !isGenericEdgarUrl(p.filing_index_url)) {
+        return p.filing_index_url as string;
+    }
+    const rebuilt = filingIndexUrl(p.cik, p.accession ?? p.accession_number);
+    if (rebuilt) return rebuilt;
+    const legacy = p.filing_url;
+    return isTrustedSecUrl(legacy) && !isGenericEdgarUrl(legacy) ? (legacy as string) : '';
 }

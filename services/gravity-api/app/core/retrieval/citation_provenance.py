@@ -32,6 +32,12 @@ from __future__ import annotations
 
 import re
 
+from app.core.retrieval.sec_filing_resolver import (
+    belongs_to_filing,
+    identity as _identity,
+)
+from app.core.retrieval.sec_filing_resolver import filing_index_url as _filing_index_url
+
 # EDGAR accession numbers are `NNNNNNNNNN-NN-NNNNNN`, always. The format is
 # checked before the value is interpolated into a URL path or shown to a user:
 # it arrives from a parsed JSON document, and "it came from sec.gov" is an
@@ -88,6 +94,23 @@ def provenance(metadata: dict | None, *, ticker: str = "") -> dict | None:
     if not valid_accession(accn):
         return None
 
+    # The canonical filing identity — roadmap Phase 1. `filing_index_url` is
+    # rebuilt from CIK + accession rather than trusted from the metadata, so the
+    # details link cannot disagree with the accession the citation states.
+    # `primary_document` is only ever what authoritative metadata supplied; this
+    # call never invents one.
+    ident = _identity(
+        m.get("cik"),
+        accn,
+        form_type=str(m.get("form") or ""),
+        filing_date=str(m.get("filed") or ""),
+        # SEC's `reportDate` for the filing. NOT `period_end`, which is the
+        # period of the individual fact — a Q1 figure quoted from a 10-K has a
+        # period_end of March and a period_of_report of December.
+        period_of_report=str(m.get("period_of_report") or ""),
+        primary_document=str(m.get("primary_document") or ""),
+    )
+
     dims = [d for d in (m.get("dimensions") or []) if isinstance(d, dict)]
     out = {
         "issuer": _clean(m.get("issuer")),
@@ -110,6 +133,18 @@ def provenance(metadata: dict | None, *, ticker: str = "") -> dict | None:
         "verification_status": _clean(m.get("verification_status")),
         "source_url": _clean(m.get("source_url")),
         "filing_url": _clean(m.get("filing_url")),
+        # ── The two destinations, kept apart on purpose ──────────────────
+        # `filing_index_url` is EDGAR's manifest for the filing and is always
+        # available once the accession is valid. `primary_document_url` is the
+        # document itself and is empty whenever authoritative metadata did not
+        # name it — the caller then offers details alone rather than a guess.
+        "accession_nodash": _clean(ident.accession_nodash if ident else None),
+        "period_of_report": _clean(ident.period_of_report if ident else None),
+        "primary_document": _clean(ident.primary_document if ident else None),
+        "primary_document_url": _clean(ident.primary_document_url if ident else None),
+        "filing_index_url": _clean(
+            (ident.filing_index_url if ident else "") or m.get("filing_url")
+        ),
         # The document the figure was actually read from, kept alongside the
         # filing index rather than collapsed into it: the index is what a source
         # click opens, this is where the number lives.
@@ -261,6 +296,17 @@ def payload(prov: dict | None) -> dict:
         # The canonical click target, decided on the backend. A client that
         # honours this never needs the priority rules.
         "canonical_url": source_click_url(prov),
+        # ── The two actions the UI renders — roadmap Phase 3 ─────────────
+        # Emitted as distinct fields rather than left for the client to derive,
+        # because deriving them is how the frontend ended up building EDGAR
+        # URLs out of a ticker. `primary_document_url` is "" when the primary
+        # document could not be established, and "" is the instruction to hide
+        # **View filing** rather than to fall back to something.
+        "accession_nodash": prov.get("accession_nodash", ""),
+        "period_of_report": prov.get("period_of_report", ""),
+        "primary_document": prov.get("primary_document", ""),
+        "primary_document_url": view_filing_url(prov),
+        "filing_index_url": filing_details_url(prov),
     }
 
 
@@ -338,6 +384,48 @@ def source_click_url(prov: dict | None) -> str:
         if url and is_trusted_sec_url(url):
             return str(url)
     return ""
+
+
+def view_filing_url(prov: dict | None) -> str:
+    """
+    What **View filing** opens: the primary document, or nothing.
+
+    Deliberately has no fallback chain. `document_url` is not a substitute —
+    for an XBRL fact it is the companyconcept API response, and for a
+    dimensional one it is a multi-megabyte raw instance document. Neither is
+    "the filing" to a reader, and offering either under this label would be the
+    same category error as the company listing this work removed.
+
+    An empty return is an instruction: hide the action.
+    """
+    if not prov:
+        return ""
+    url = str(prov.get("primary_document_url") or "")
+    if not url or not is_trusted_sec_url(url):
+        return ""
+    # The URL must name the filing this provenance claims. A primary document
+    # belonging to a different accession is the failure the identity check in
+    # `sec_filing_resolver` exists for, and it survives a host allow-list.
+    if not belongs_to_filing(url, prov.get("cik"), prov.get("accession")):
+        return ""
+    return url
+
+
+def filing_details_url(prov: dict | None) -> str:
+    """
+    What **Filing details** opens: EDGAR's `-index.htm` manifest.
+
+    Available for every filing with a valid CIK and accession, which is every
+    filing this system can cite. Falls back to a trusted `filing_url` already on
+    the provenance for legacy rows whose CIK did not survive.
+    """
+    if not prov:
+        return ""
+    built = _filing_index_url(prov.get("cik"), prov.get("accession"))
+    if built:
+        return built
+    legacy = str(prov.get("filing_index_url") or prov.get("filing_url") or "")
+    return legacy if is_trusted_sec_url(legacy) else ""
 
 
 # ── Web sources ───────────────────────────────────────────────────────────

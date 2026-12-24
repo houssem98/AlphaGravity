@@ -740,3 +740,88 @@ async def list_documents(
     except Exception as e:
         logger.warning("list_documents_failed", error=str(e))
         raise HTTPException(status_code=503, detail="Database unavailable")
+
+
+@router.get("/documents/filing-url")
+async def resolve_filing_url(
+    ticker: str = Query(..., description="Stock ticker, e.g. AAPL"),
+    filing_type: str = Query(default="", description="Form type, e.g. 10-K, 10-Q, 8-K, DEF 14A"),
+    filing_date: str = Query(default="", description="Exact SEC filing date, YYYY-MM-DD"),
+    accession: str = Query(default="", description="Accession number, if already known"),
+    auth: dict = Depends(require_auth),
+):
+    """
+    The two URLs for one filing, resolved from authoritative SEC metadata.
+
+    This route is the frontend's half of roadmap Phase 2. `EdgarLink` has always
+    called it; it has never existed, so every call 404'd and the component fell
+    back to building `browse-edgar?action=getcompany&CIK=<ticker>` — a company
+    listing — out of the ticker. That fallback is now gone from the client, so
+    this endpoint is what keeps a link on the surfaces that hold a ticker and no
+    accession: the company page's "latest 10-K", the research grid's citations.
+
+    Resolution order:
+
+      * `accession` given -> that exact filing, no matching required
+      * `filing_date` given -> the filing of that form filed on that date
+      * neither -> the issuer's LATEST filing of that form
+
+    The last is why the client must opt in with `allowLatest`: for a citation of
+    an older filing, "the latest 10-K" is a different document, and linking it
+    under the citation's label would be precisely the substitution this work
+    removes.
+
+    Returns 404 when the issuer, the form or the date matches nothing. Returns
+    200 with an empty `primary_document_url` when the filing exists but its
+    primary document cannot be established — the caller then shows **Filing
+    details** alone rather than an invented URL.
+    """
+    await check_rate_limit(auth["user_id"], auth.get("tier", "free"))
+
+    from app.core.retrieval.edgar_search import EdgarSearch
+    from app.core.retrieval.sec_filing_resolver import (
+        SUBMISSIONS_URL,
+        _rows,
+        valid_accession,
+    )
+
+    edgar = EdgarSearch()
+    cik = await edgar.ticker_to_cik(ticker.upper())
+    if not cik:
+        raise HTTPException(status_code=404, detail=f"No SEC registrant for ticker {ticker!r}")
+
+    accn = accession.strip()
+    form = (filing_type or "").strip()
+    want_date = (filing_date or "").strip()
+
+    if not accn:
+        data = await edgar._get_json(SUBMISSIONS_URL.format(cik=int(cik)))
+        recent = ((data or {}).get("filings") or {}).get("recent") or {}
+        # `filings.recent` is newest-first, so the first match on an unfiltered
+        # scan IS the latest filing of that form.
+        for row in _rows(recent):
+            if form and str(row.get("form") or "") != form:
+                continue
+            if want_date and str(row.get("filingDate") or "") != want_date:
+                continue
+            accn = str(row.get("accessionNumber") or "")
+            form = form or str(row.get("form") or "")
+            break
+
+    if not valid_accession(accn):
+        raise HTTPException(
+            status_code=404,
+            detail=f"No {form or 'filing'} for {ticker.upper()}"
+                   + (f" filed {want_date}" if want_date else ""),
+        )
+
+    ident = await edgar.filing_resolver.resolve(cik, accn, form_type=form)
+    if ident is None:
+        raise HTTPException(status_code=404, detail="Filing identity could not be validated")
+
+    payload = ident.as_dict()
+    payload["ticker"] = ticker.upper()
+    # `url` is what the shipped client reads. It is the primary document when one
+    # was established and the filing index otherwise — never a company listing.
+    payload["url"] = ident.primary_document_url or ident.filing_index_url
+    return payload

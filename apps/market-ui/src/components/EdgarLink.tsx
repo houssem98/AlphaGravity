@@ -1,26 +1,30 @@
-// Deep-link to the actual EDGAR filing document.
+// Deep-link to an EDGAR filing — as two actions, because it is two pages.
 //
-// This used to resolve the link by asking the backend to match ticker + form +
-// filed date against the SEC submissions API, and to fall back to the EDGAR
-// company search page whenever that failed. It failed every time: the endpoint
-// it called, `/v1/documents/filing-url`, does not exist in gravity-api. So every
-// SEC source click opened
-// `browse-edgar?action=getcompany&CIK=EOG&type=10-K` — a company listing —
-// while the exact accession that produced the evidence (0000821189-25-000011)
-// had already been resolved, verified and persisted upstream.
+//     View filing      -> the primary document, the 10-K a person reads
+//     Filing details   -> `<accession>-index.htm`, EDGAR's manifest
 //
-// Verified provenance now travels with the source and the citation, so the
-// exact filing URL is known before render: no fetch, no guess, no fallback.
-// The legacy resolve-by-date path is kept ONLY for callers that genuinely have
-// no accession — the "latest 10-K" button on the company page — and is never
-// reached when provenance exists.
+// What this replaces, in order of how wrong it was:
+//
+// 1. A single link labelled "View on SEC EDGAR" that opened the filing INDEX —
+//    a listing of thirty documents, exhibits and XBRL fragments included — and
+//    left the reader to guess which one held the number just quoted.
+// 2. A fallback that built `browse-edgar?action=getcompany&CIK=<ticker>` out of
+//    the ticker whenever provenance was missing, landing on a company listing.
+//    The frontend does not construct SEC URLs any more; the backend resolves
+//    them from authoritative metadata and ships both, and when it cannot
+//    establish the primary document the action is HIDDEN rather than pointed
+//    somewhere plausible.
+// 3. A resolver fetch to `/v1/documents/filing-url`, which did not exist in
+//    gravity-api, so it 404'd on every render and (2) was taken 100% of the
+//    time. That endpoint now exists and returns the same canonical object.
 //
 // Appends a #:~:text= fragment so supporting browsers scroll to and highlight
-// the cited passage inside the filing itself.
+// the cited passage — now on the primary document, where the passage actually
+// is, rather than on an index page that has nothing to scroll.
 import { useState, useEffect } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, FileText } from 'lucide-react';
 import { safeUrl } from '../lib/safeUrl';
-import { canonicalSecUrl, isTrustedSecUrl, type SecProvenance } from '../lib/secUrl';
+import { viewFilingUrl, filingDetailsUrl, type SecProvenance } from '../lib/secUrl';
 import { getAccessToken } from '../services/supabase';
 
 const GRAVITY_API = import.meta.env.VITE_GRAVITY_API_URL || 'http://localhost:8000';
@@ -35,53 +39,53 @@ export function parseFilingTitle(title: string | undefined): { filingType: strin
     };
 }
 
+export interface FilingActions {
+    /** The primary document. '' means render no "View filing" action. */
+    viewFiling: string;
+    /** The `-index.htm` manifest. '' means the filing identity is unknown. */
+    filingDetails: string;
+}
+
 /**
- * The href this component will render for a given set of props.
+ * The two hrefs this component will render for a given set of props.
  *
- * Exported so the link target can be asserted without a DOM, and so the
- * decision lives in one place rather than being re-derived inside JSX.
- * `resolved` is the legacy resolver's answer, which only matters when there is
- * no provenance.
+ * Exported so link targets can be asserted without a DOM, and so the decision
+ * lives in one place rather than being re-derived inside JSX. `resolved` is the
+ * backend resolver's answer, consulted only when provenance carries neither.
+ *
+ * There is no ticker branch. A caller with nothing but a ticker gets `''` for
+ * both, and renders nothing — which is the honest result, and is what stops a
+ * company listing from being shown under a label that promises a filing.
  */
-export function edgarHref({
+export function filingActions({
     provenance,
-    ticker,
-    filingType,
     snippet,
     resolved,
 }: {
     provenance?: SecProvenance | null;
-    ticker?: string;
-    filingType?: string;
     snippet?: string;
-    resolved?: string | null;
-}): { href: string; exact: boolean } {
-    const canonical = canonicalSecUrl(provenance);
-    // An exact filing is never traded for a company listing.
-    let href = canonical;
-    let exact = Boolean(canonical);
+    resolved?: SecProvenance | null;
+}): FilingActions {
+    const from = (p?: SecProvenance | null): FilingActions => ({
+        viewFiling: viewFilingUrl(p),
+        filingDetails: filingDetailsUrl(p),
+    });
 
-    if (!href) {
-        if (resolved && isTrustedSecUrl(resolved)) {
-            href = resolved;
-            exact = true;
-        } else if (ticker) {
-            href =
-                `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(ticker)}` +
-                `&type=${encodeURIComponent(filingType || '10-K')}&dateb=&owner=include&count=40`;
-        }
-    }
-    if (!href) return { href: '', exact: false };
+    const own = from(provenance);
+    // Provenance wins whole, not field by field: mixing a resolved primary
+    // document into a different filing's identity is the substitution this
+    // whole change exists to prevent.
+    const actions = own.viewFiling || own.filingDetails ? own : from(resolved);
 
-    // Scroll-to-text fragment: only for verbatim prose citations, and only on an
-    // exact document. A synthesized XBRL snippet ("[EXACT FILING FIGURE] ...")
-    // does not appear in the filing, and a company listing has nothing to scroll.
+    // Scroll-to-text: only for verbatim prose, and only on the document itself.
+    // A synthesized XBRL snippet ("[EXACT FILING FIGURE] ...") does not appear
+    // in the filing, so a fragment for it would silently fail to match.
     const snip = (snippet ?? '').trim();
-    if (exact && snip && !snip.startsWith('[')) {
+    if (actions.viewFiling && snip && !snip.startsWith('[')) {
         const frag = snip.split(/\s+/).slice(0, 10).join(' ');
-        href += `#:~:text=${encodeURIComponent(frag).replace(/-/g, '%2D')}`;
+        actions.viewFiling += `#:~:text=${encodeURIComponent(frag).replace(/-/g, '%2D')}`;
     }
-    return { href, exact };
+    return actions;
 }
 
 export default function EdgarLink({
@@ -97,22 +101,20 @@ export default function EdgarLink({
     snippet?: string;
     filingType?: string;
     filingDate?: string;
-    // Verified filing provenance from the API: canonical_url / filing_url /
-    // document_url / accession / cik. When present the link is exact and
-    // nothing below is consulted.
+    // Verified filing provenance from the API: primary_document_url /
+    // filing_index_url / accession / cik. When present nothing is fetched.
     provenance?: SecProvenance | null;
-    // The legacy resolver matches on the *exact* SEC filed date; given none it
-    // returns the company's LATEST filing of that type. That's what a "latest
-    // 10-K" button wants, but for a citation of an older filing it silently
-    // links to the wrong document — so citations must opt out.
+    // Without an exact filed date the resolver returns the company's LATEST
+    // filing of that type. That is what a "latest 10-K" button wants; for a
+    // citation of an older filing it is a different document, so citations must
+    // opt out.
     allowLatest?: boolean;
     className?: string;
 }) {
-    const [resolved, setResolved] = useState<string | null>(null);
-    const canonical = canonicalSecUrl(provenance);
-    // Without an exact filed date, a resolved URL is not the cited filing. And
-    // with provenance there is nothing to resolve — the answer is already here.
-    const canResolve = !canonical && (Boolean(filingDate) || allowLatest);
+    const [resolved, setResolved] = useState<SecProvenance | null>(null);
+    const own = filingActions({ provenance, snippet });
+    const haveOwn = Boolean(own.viewFiling || own.filingDetails);
+    const canResolve = !haveOwn && (Boolean(filingDate) || allowLatest);
 
     useEffect(() => {
         let alive = true;
@@ -130,34 +132,59 @@ export default function EdgarLink({
                     headers: tok ? { Authorization: `Bearer ${tok}` } : {},
                 });
                 const data = res.ok ? await res.json() : null;
-                if (alive && data?.url) setResolved(data.url);
-            } catch { /* keep fallback */ }
+                // The response is a canonical provenance object. It is passed
+                // through the same validators as any other, so a bad payload
+                // yields no link rather than an unchecked href.
+                if (alive && data) setResolved(data as SecProvenance);
+            } catch { /* no link is the honest outcome */ }
         })();
         return () => { alive = false; };
     }, [ticker, filingType, filingDate, canResolve]);
 
-    if (!ticker && !canonical) return null;
+    const { viewFiling, filingDetails } = filingActions({ provenance, snippet, resolved });
+    if (!viewFiling && !filingDetails) return null;
 
-    const { href, exact } = edgarHref({ provenance, ticker, filingType, snippet, resolved });
-    if (!href) return null;
-
-    const accession = provenance?.accession ?? provenance?.accession_number ?? '';
+    const accession = provenance?.accession ?? provenance?.accession_number
+        ?? resolved?.accession ?? '';
+    const base = className
+        ?? 'flex items-center gap-1.5 text-xs text-[var(--accent)] hover:text-[var(--accent)] transition-colors';
 
     return (
-        <a
-            href={safeUrl(href)}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="edgar-link"
-            data-exact-filing={exact ? 'true' : 'false'}
+        <span
+            className="flex flex-wrap items-center gap-x-3 gap-y-1"
+            data-testid="edgar-link-group"
+            data-exact-filing={viewFiling ? 'true' : 'false'}
             data-accession={accession || undefined}
-            className={className ?? 'flex items-center gap-2 text-xs text-[var(--accent)] hover:text-[var(--accent)] transition-colors'}
         >
-            <ExternalLink className="w-3.5 h-3.5" />
-            {exact ? 'View filing on SEC EDGAR' : 'View on SEC EDGAR'}
+            {viewFiling && (
+                <a
+                    href={safeUrl(viewFiling)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="edgar-link"
+                    data-action="view-filing"
+                    className={base}
+                >
+                    <FileText className="w-3.5 h-3.5" />
+                    View filing
+                </a>
+            )}
+            {filingDetails && (
+                <a
+                    href={safeUrl(filingDetails)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="edgar-details-link"
+                    data-action="filing-details"
+                    className={base}
+                >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Filing details
+                </a>
+            )}
             {accession && (
                 <span className="font-mono text-[10px] text-[var(--text-2)]">{accession}</span>
             )}
-        </a>
+        </span>
     );
 }

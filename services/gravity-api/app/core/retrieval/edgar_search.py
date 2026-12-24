@@ -473,6 +473,12 @@ class EdgarSearch:
                 quarter=quarter,
             )
             out = out[:top_k]
+            # Which document each cited accession actually IS. The XBRL channel
+            # knows the filing but not its primary document — companyconcept
+            # does not carry one — so the citation could offer "Filing details"
+            # and nothing else. One submissions fetch per issuer, cached by
+            # accession, supplies it for every fact in the batch.
+            await self._attach_primary_documents(out)
             # The answer does not wait for this; the next identical question is
             # served from the corpus instead of from EDGAR.
             fact_persistence.schedule(out)
@@ -480,6 +486,58 @@ class EdgarSearch:
         except Exception as e:
             logger.error("edgar_search_failed", error=str(e)[:200])
             return []
+
+    @property
+    def filing_resolver(self):
+        """The shared SEC filing resolver, built on first use.
+
+        Lazy because most `EdgarSearch` instances in tests never resolve a
+        filing, and eager construction would put an import cycle between the
+        two modules for no gain.
+        """
+        if getattr(self, "_filing_resolver", None) is None:
+            from app.core.retrieval.sec_filing_resolver import SecFilingResolver
+
+            self._filing_resolver = SecFilingResolver(self)
+        return self._filing_resolver
+
+    async def _attach_primary_documents(self, results: list[RetrievalResult]) -> None:
+        """
+        Write EDGAR's own `primaryDocument` onto each result's metadata.
+
+        Grouped by filing, so a query returning eight facts from one 10-K costs
+        one resolution rather than eight. Best-effort by construction: a filing
+        whose primary document cannot be established keeps an empty field, and
+        the citation then offers **Filing details** alone — which is the honest
+        outcome and exactly what the resolver's contract promises.
+        """
+        by_filing: dict[tuple, list[RetrievalResult]] = {}
+        for r in results:
+            m = r.metadata or {}
+            cik, accn = m.get("cik"), m.get("accn")
+            if cik and valid_accession(accn) and not m.get("primary_document"):
+                by_filing.setdefault((cik, accn, m.get("form") or ""), []).append(r)
+        if not by_filing:
+            return
+
+        async def one(key):
+            cik, accn, form = key
+            try:
+                return key, await self.filing_resolver.resolve(cik, accn, form_type=form)
+            except Exception as e:
+                # A citation without a document link is a degraded citation; a
+                # search that raises is a failed answer. Never trade the second
+                # for the first.
+                logger.warning("edgar_primary_doc_failed", error=type(e).__name__)
+                return key, None
+
+        for key, ident in await asyncio.gather(*[one(k) for k in by_filing]):
+            if not ident or not ident.has_primary:
+                continue
+            for r in by_filing[key]:
+                r.metadata["primary_document"] = ident.primary_document
+                if ident.period_of_report:
+                    r.metadata.setdefault("period_of_report", ident.period_of_report)
 
     async def _for_ticker(
         self,
