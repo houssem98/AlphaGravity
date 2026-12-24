@@ -390,3 +390,19 @@ real repository implementation wins:
 | Ground truth | NVDA Data Center Q3 FY2026 = **$51,215,000,000**, accn `0001045810-25-000230`, `srt:ProductOrServiceAxis=nvda:DataCenterMember` |
 
 Recon complete. No implementation code changed to produce this document.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

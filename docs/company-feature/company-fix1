@@ -1,0 +1,1990 @@
+I audited the actual main branch code of houssem98/AlphaGravity, not the README and not by assuming the architecture from your prompt.
+
+Ruthless verdict
+
+Current Company Intelligence on main: ~3.5/10 as a professional financial-company terminal.
+
+The biggest problem is not visual polish.
+
+The feature described in your audit prompt is substantially ahead of what the code on main actually implements.
+
+Your prompt describes:
+
+ticker → filings + financials + AI brief + latest quarter + peers + Devil's Advocate + Deep Research
+
+But CompanyPage.tsx on main is essentially:
+
+ticker → Alpha Vantage overview/quote + Gravity documents + loosely structured metrics + sentiment + longitudinal chart.
+
+There is no components/CompanyIntelligence/ directory in main; the components tree contains grid, investors, QA, research, trading and UI instead.
+
+1. CRITICAL — The product specification and implementation do not match
+
+CompanyPage.tsx itself describes the feature as an "AlphaSense-style company intelligence hub", but the implementation contains no:
+
+AI-generated company brief
+latest-quarter intelligence card
+peer comparison
+Devil's Advocate analysis
+analyst-rating layer
+earnings-call synthesis
+guidance-vs-consensus analysis
+thesis / bull / bear framework
+investment conclusion
+
+The page has four tabs:
+
+Overview / Filings / Metrics / Sentiment
+
+and that's basically it.
+
+This is the first thing I would fix.
+
+You shouldn't benchmark the current implementation as if those features exist.
+
+2. CRITICAL — Your screenshot and main are not the same product surface
+
+This is important.
+
+Your screenshot shows:
+
+AlphaGravity — MARKET INTELLIGENCE
+
+with:
+
+Research Grid
+Company
+Quick Answer
+Deep Research
+
+as the top navigation.
+
+But AppLayout.tsx on main says:
+
+Antigravity
+
+and uses a persistent left navigation containing:
+
+Search
+AI Trading Assistant
+History
+Companies
+Dashboard
+Documents
+Billing
+Settings
+
+So there is a source/deployment divergence.
+
+I would not let Claude start redesigning Company Intelligence until this is resolved.
+
+Otherwise you're going to have Claude "fix" the wrong version.
+
+3. CRITICAL — There isn't actually a CompanyIntelligence/ architecture
+
+Your requested location:
+
+components/CompanyIntelligence/
+
+doesn't exist on main.
+
+The actual implementation is concentrated in:
+
+pages/CompanyPage.tsx
+
+with generic API functions in:
+
+services/api.ts
+
+That's a warning sign architecturally.
+
+The page owns:
+
+data contracts
+API orchestration
+formatting
+market display
+filings
+sentiment
+longitudinal visualization
+navigation
+
+all in one ~30KB component.
+
+That's already too much responsibility for a company terminal page.
+
+Target architecture
+
+I'd move toward:
+
+Company/
+├── CompanyPage.tsx
+├── CompanyHeader.tsx
+├── CompanySnapshot.tsx
+├── CompanyBrief.tsx
+├── Financials/
+├── Valuation/
+├── Estimates/
+├── Earnings/
+├── Filings/
+├── Peers/
+├── Sentiment/
+├── Risks/
+├── Catalysts/
+├── DevilAdvocate/
+└── CompanyResearchHandoff.tsx
+
+And:
+
+services/company/
+├── companyClient.ts
+├── companyTypes.ts
+├── companyQueries.ts
+└── companyMappers.ts
+
+Not because folders are pretty — because you need typed financial semantics, not arbitrary search results.
+
+4. CRITICAL — Financial metrics are being obtained through search
+
+This is one of the biggest technical problems.
+
+The page sends:
+
+POST /v1/search/structured
+
+with:
+
+"key financial metrics for ${symbol}"
+
+and then treats the returned rows as the company's financial metrics.
+
+That is fundamentally weaker than:
+
+GET /company/{ticker}/financials
+
+returning a typed financial model.
+
+A financial terminal should not answer:
+
+"What is Apple's revenue?"
+
+by performing a semantic search and then taking whatever metric rows happen to come back first.
+
+It should have deterministic facts:
+
+revenue
+gross_profit
+operating_income
+net_income
+fcf
+eps
+shares_outstanding
+cash
+debt
+
+with:
+
+value
+currency
+period
+period_type
+fiscal_year
+fiscal_quarter
+filing_date
+source
+source_url
+as_reported
+restated
+5. CRITICAL — The chart can be financially meaningless
+
+This code is particularly dangerous:
+
+metrics
+  .filter(m => typeof m.value === 'number' && m.period)
+  .slice(0, 8)
+
+Those arbitrary metric rows are then plotted together.
+
+You can therefore end up with something conceptually like:
+
+Revenue          100B
+Operating Margin 35%
+EPS              2.40
+Net Income       20B
+
+on the same chart.
+
+That is not a valid financial visualization.
+
+The system needs metric families:
+
+Revenue → currency
+Margins → %
+EPS → $/share
+Cash Flow → currency
+Shares → count
+Multiples → x
+
+and separate axes/charts.
+
+6. HIGH — The page has almost no financial provenance
+
+The financial overview is largely:
+
+Market Cap
+P/E
+EPS
+Analyst Target
+52W High
+52W Low
+Operating Margin
+Revenue TTM
+
+But a professional financial product needs to answer:
+
+As of when? From where? Reported or estimated?
+
+For example:
+
+Revenue
+$130.5B
+LTM
+Reported
+10-Q / 10-K
+Filed: Aug 28, 2026
+
+Instead, the current UI gives the user a number without an evidence trail.
+
+That is especially problematic given that your broader AlphaGravity architecture has already invested heavily in citation/provenance.
+
+Company Intelligence isn't taking advantage of that infrastructure.
+
+7. HIGH — Filing links are weak
+
+FilingRow doesn't expose a real filing URL.
+
+Clicking Search effectively sends the user back into:
+
+/search?q=...
+
+instead of opening the actual SEC filing.
+
+There is also a generic SEC EDGAR button constructed separately.
+
+For a serious financial platform, every filing should have:
+
+10-Q
+Q2 FY2026
+Filed Aug 28, 2026
+
+[Open SEC filing]
+[Read filing]
+[Ask about filing]
+
+with the canonical SEC URL attached to the evidence object.
+
+This is especially important because you previously found provenance problems elsewhere in AlphaGravity.
+
+8. HIGH — Promise.allSettled() creates a silent-failure UX
+
+The page launches seven independent requests:
+
+overview
+quote
+documents
+structured metrics
+sentiment
+sentiment delta
+longitudinal data
+
+and then simply sets:
+
+loading = false
+
+regardless of whether the requests succeeded.
+
+So this can happen:
+
+Alpha Vantage ❌
+Gravity documents ❌
+metrics ❌
+sentiment ❌
+
+and the user gets a mostly empty company page rather than:
+
+"Company data unavailable"
+
+This is exactly the type of silent failure your audit prompt asked to catch.
+
+Correct model
+
+Each section should have its own state:
+
+loading
+ready
+partial
+error
+stale
+unavailable
+
+Never make "empty" mean "successful but no data."
+
+9. HIGH — Direct fetches bypass your hardened API client
+
+This is another architectural smell.
+
+api.ts already has:
+
+auth
+retries
+idempotency
+traceparent
+circuit breaker
+retryable status handling
+
+But CompanyPage.tsx directly calls:
+
+fetch(`${GRAVITY_BASE}/v1/documents...`)
+fetch(`${GRAVITY_BASE}/v1/search/structured...`)
+fetch(`${GRAVITY_BASE}/v1/analytics/...`)
+
+instead of going through the API abstraction.
+
+That's inconsistent.
+
+You effectively have two HTTP architectures:
+
+CompanyPage
+   ↓
+raw fetch
+
+versus:
+
+rest of app
+   ↓
+authFetch
+   ↓
+retry / tracing / circuit breaker
+
+That should be unified.
+
+10. HIGH — Race condition when changing companies
+
+There is no AbortController.
+
+If a user goes:
+
+NVDA
+↓
+AMD
+↓
+TSM
+
+quickly, previous requests can still finish and mutate state after the newer ticker has been selected.
+
+That can create:
+
+Header: AMD
+Metrics: NVIDIA
+Sentiment: TSM
+
+depending on timing.
+
+For financial software, that's unacceptable.
+
+Use:
+
+AbortController
+request ID
+ticker-scoped query cache
+
+and reject stale responses.
+
+11. HIGH — No freshness model
+
+The page shows:
+
+$XXX.XX
++X.XX%
+
+but doesn't communicate:
+
+timestamp
+market status
+delayed vs realtime
+source
+
+Likewise:
+
+Analyst Target
+P/E
+EPS
+Revenue TTM
+
+have no visible as-of date.
+
+A Bloomberg-style company page needs temporal awareness everywhere.
+
+12. HIGH — "Analyst Target" is far too simplistic
+
+You currently have one:
+
+AnalystTargetPrice
+
+from the overview response.
+
+That's not analyst intelligence.
+
+A serious implementation needs:
+
+Consensus target
+High
+Low
+Median
+Number of analysts
+Previous consensus
+Revision trend
+Buy / Hold / Sell distribution
+Latest upgrades
+Latest downgrades
+
+S&P Capital IQ explicitly provides consensus estimates, broker/analyst coverage, surprise analysis, guidance and estimate revisions.
+
+That is a major missing layer.
+
+13. CRITICAL PRODUCT GAP — No expectations engine
+
+This is probably the single highest-value missing financial layer.
+
+The page currently tells me:
+
+What the company reported.
+
+It doesn't adequately tell me:
+
+What the market expected.
+
+You need:
+
+Actual
+Consensus
+Surprise
+Prior consensus
+Revision
+Company guidance
+Street implied growth
+
+Example:
+
+Revenue
+$46.7B actual
+$46.1B consensus
++1.3% beat
+
+FY27 Revenue
+$58.2B consensus
+↑ 4.1% vs 30 days ago
+
+Company guidance
+$57.5–58.5B
+
+That's where Company Intelligence starts becoming institutional-grade.
+
+14. CRITICAL PRODUCT GAP — No earnings intelligence
+
+Seeking Alpha currently exposes:
+
+EPS estimates
+revenue estimates
+earnings surprises
+estimate revisions
+earnings-call transcripts
+AI-generated earnings-call insights.
+
+AlphaGravity's CompanyPage currently has none of that.
+
+You need an:
+
+Earnings Intelligence
+Q2 FY2026
+
+Revenue       $X
+Consensus     $X
+Surprise      +X%
+
+EPS           $X
+Consensus     $X
+Surprise      +X%
+
+Guidance
+Revenue       $X–$Y
+Consensus     $Z
+
+Earnings call
+────────────────────
+Bullish:
+• ...
+
+Bearish:
+• ...
+
+Management tone:
+Improving ↓ / stable / deteriorating
+
+Key changes:
+• AI demand
+• margins
+• capex
+• pricing
+
+And every bullet should be traceable to the transcript.
+
+15. CRITICAL PRODUCT GAP — No peer engine
+
+Your benchmark explicitly asks for peer comparison.
+
+The actual page has zero peer comparison implementation.
+
+This is a major miss.
+
+You need:
+
+Company	Growth	GM	EBIT	FCF	P/E	EV/EBITDA
+NVDA						
+AMD						
+AVGO						
+MRVL						
+
+But more importantly:
+
+Explain why the peer is relevant.
+
+Don't just use SIC/sector.
+
+Use:
+
+Revenue exposure
+Business model
+Geography
+Customer overlap
+Product overlap
+Capital intensity
+Growth profile
+Margin profile
+
+Capital IQ explicitly emphasizes standardized financials, peer sets, benchmarking and customizable screening.
+
+16. CRITICAL PRODUCT GAP — Devil's Advocate doesn't exist
+
+Your specification says:
+
+Devil's Advocate analysis
+
+but I found no such implementation in CompanyPage.tsx.
+
+And this is actually an excellent feature for AlphaGravity.
+
+It should not just generate:
+
+"Risks include competition."
+
+It should attack the investment thesis.
+
+Example
+
+Bull thesis
+
+AI accelerator demand will keep accelerating.
+
+Devil's Advocate
+
+1. Hypothesis:
+   Data-center demand remains supply constrained.
+
+2. Counter-evidence:
+   Customer concentration + hyperscaler capex normalization.
+
+3. What would invalidate the thesis:
+   Orders declining >10% for two quarters.
+
+4. Evidence:
+   [SEC filing]
+   [earnings call]
+   [company guidance]
+
+5. Market implication:
+   Current multiple assumes X% growth.
+
+That's much more valuable than generic AI prose.
+
+17. Sentiment is interesting but currently over-weighted
+
+You have a relatively sophisticated sentiment section:
+
+overall score
+confidence
+document count
+delta
+category breakdown
+significant shifts
+longitudinal data.
+
+That's useful.
+
+But I'd rank it below:
+
+financial statements
+estimates
+guidance
+earnings surprise
+valuation
+peers
+catalysts/risks
+ownership/insiders
+sentiment
+
+Right now the product is closer to a document analytics page than a true company intelligence terminal.
+
+18. Your longitudinal chart is mislabeled
+
+The UI calls it:
+
+Revenue Trend
+
+but the implementation can plot:
+
+revenue
+net_income
+operating_income
+
+together.
+
+That's not a revenue trend.
+
+Rename it:
+
+Financial Trend
+
+or provide individual selectable series.
+
+19. Benchmark gap
+Bloomberg
+
+Bloomberg's current company/research stack combines company fundamentals, estimates, guidance, pricing, analyst recommendations, peer benchmarking, documents, news and research; Bloomberg also emphasizes point-in-time data and transparent attribution in its AI tooling.
+
+AlphaGravity currently has:
+
+✓ filings
+✓ basic fundamentals
+✓ quote
+✓ sentiment
+✓ basic longitudinal data
+✗ consensus
+✗ guidance
+✗ estimate revisions
+✗ analyst distribution
+✗ ownership
+✗ detailed peer intelligence
+✗ point-in-time estimate history
+✗ integrated news
+✗ research-provider layer
+✗ company thesis engine
+S&P Capital IQ
+
+Capital IQ's strength is structured financial intelligence + estimates + peer benchmarking + screening + auditability.
+
+AlphaGravity's biggest weakness against it is that your metrics are still too close to:
+
+search → rows → display
+
+rather than:
+
+canonical financial model
+       ↓
+period normalization
+       ↓
+point-in-time data
+       ↓
+estimates
+       ↓
+peer taxonomy
+       ↓
+analytics
+Seeking Alpha
+
+Seeking Alpha has a much broader stock-page layer:
+
+analyst ratings
+quant ratings
+factor grades
+earnings estimates
+revisions
+surprises
+transcripts
+AI earnings insights
+community analysis.
+
+AlphaGravity's advantage could be evidence-grounded AI research, but the Company page isn't exploiting it yet.
+
+Morningstar
+
+Morningstar's differentiation is methodology:
+
+Fair Value
++
+Uncertainty
++
+Economic Moat
+=
+investment rating
+
+AlphaGravity currently has no equivalent valuation framework.
+
+20. What I would build instead
+
+The Company page should become a decision surface, not a data dump.
+
+Recommended information architecture
+┌──────────────────────────────────────────────────────────────┐
+│ NVIDIA · NVDA                              $XXX.XX  +X.XX%   │
+│ Semiconductors · Data Center                                  │
+│                                                              │
+│ [Research] [Watch] [Deep Research] [SEC]                    │
+├──────────────────────────────────────────────────────────────┤
+│ THESIS                                                       │
+│                                                              │
+│ AI demand remains strong, but valuation assumes              │
+│ sustained hyperscaler capex growth.                          │
+│                                                              │
+│ Bull     ████████                                            │
+│ Bear     ████                                                │
+│ Confidence: 78%                                              │
+├──────────────────────────────────────────────────────────────┤
+│ MARKET SNAPSHOT                                              │
+│ Market Cap | EV | P/E | EV/EBITDA | FCF Yield | Beta        │
+├──────────────────────────────────────────────────────────────┤
+│ EARNINGS                                                      │
+│ Actual vs Consensus vs Guidance                               │
+│                                                              │
+│ Revenue       +3.1% beat                                     │
+│ EPS           +5.4% beat                                     │
+│ Guidance      +2.2% above Street                             │
+├──────────────────────────────────────────────────────────────┤
+│ FINANCIALS                                                    │
+│ Revenue | GM | EBIT | FCF | EPS                              │
+│ 5Y / 3Y / LTM / quarterly                                    │
+├──────────────────────────────────────────────────────────────┤
+│ VALUATION                                                     │
+│ P/E | EV/EBITDA | FCF Yield                                  │
+│ vs own history + peers                                       │
+├──────────────────────────────────────────────────────────────┤
+│ PEERS                                                         │
+│ NVDA | AMD | AVGO | MRVL | ...                               │
+├──────────────────────────────────────────────────────────────┤
+│ CATALYSTS                    RISKS                            │
+│ • ...                         • ...                           │
+├──────────────────────────────────────────────────────────────┤
+│ DEVIL'S ADVOCATE                                              │
+│ "What if the bull thesis is wrong?"                          │
+├──────────────────────────────────────────────────────────────┤
+│ DOCUMENTS / FILINGS                                           │
+│ 10-Q · 10-K · 8-K · Earnings Call · IR                       │
+└──────────────────────────────────────────────────────────────┘
+Priority roadmap
+Priority	Work	Value
+🔴 P0	Fix main vs deployed UI divergence	Critical
+🔴 P0	Replace search-based financial metrics with typed financial API	Critical
+🔴 P0	Add source/as-of/filing provenance to every financial fact	Critical
+🔴 P0	Add error/partial/stale states	Critical
+🔴 P0	Add actual vs consensus vs guidance	Critical
+🔴 P0	Add earnings intelligence/transcripts	Critical
+🔴 P0	Add peer engine	Critical
+🔴 P0	Add Devil's Advocate	Critical
+🟠 P1	Valuation + historical multiples	Very high
+🟠 P1	Analyst consensus + revisions	Very high
+🟠 P1	Catalysts / risks	Very high
+🟠 P1	Insider / ownership	High
+🟠 P1	News/event timeline	High
+🟡 P2	Better sentiment	Medium
+🟡 P2	Export / saved views	Medium
+🟢 P3	Visual polish	Low
+Final scorecard
+Current main
+
+Data coverage: 4/10
+Financial correctness: 5/10
+Evidence/provenance: 4/10
+Reliability: 4/10
+Architecture: 5/10
+UX: 6/10
+Institutional usefulness: 3/10
+Benchmark competitiveness: 3/10
+
+The good news
+
+The underlying AlphaGravity ecosystem gives you a much better foundation than this page exposes.
+
+You already have the beginnings of:
+
+structured retrieval
+citation infrastructure
+research
+document intelligence
+sentiment
+longitudinal analytics
+deep-research handoff
+
+The mistake would be adding more cards to CompanyPage.tsx.
+
+The right move is to turn Company Intelligence into a typed financial intelligence layer sitting above those systems, with every important number tied to a period, source, provenance and evidence object.
+
+Most important finding: I would not give Claude the original audit prompt yet. It will likely treat the missing functionality as an ordinary UX gap. The actual problem is deeper: the current main implementation is not the Company Intelligence product described by your spec.
+
+AlphaGravity `main` source tree
+
+Today 8:43 PM
+make it like alphasense 
+
+Yes. But I would not tell Claude “make the Company page prettier like AlphaSense.” That will produce a superficial UI clone.
+
+The goal should be:
+
+Turn AlphaGravity Company Intelligence into an AlphaSense-class research workspace: evidence-first, structured financial intelligence, expectations, filings, earnings, peers, sentiment, catalysts/risks, and AI synthesis — all with auditable provenance.
+
+Your current main implementation is nowhere near that level yet. The biggest problem is data architecture, not CSS.
+
+Give Claude this prompt
+# ALPHAGRAVITY — ALPHASENSE-CLASS COMPANY INTELLIGENCE
+
+You are working directly inside the AlphaGravity GitHub repository.
+
+Repository:
+https://github.com/houssem98/AlphaGravity
+
+TARGET:
+apps/market-ui
+
+MISSION:
+Transform the existing Company Intelligence experience into a genuinely
+institutional-grade financial research workspace comparable in PRODUCT QUALITY
+to AlphaSense.
+
+IMPORTANT:
+Do NOT create a visual clone of AlphaSense.
+Do NOT invent APIs, data, endpoints, metrics, or backend capabilities.
+Do NOT fake functionality with static/mock data.
+Do NOT claim a feature is implemented unless the actual code and backend
+support it.
+
+Read the ACTUAL repository and backend before modifying anything.
+
+============================================================
+0. FIRST: AUDIT THE REAL CURRENT SYSTEM
+============================================================
+
+Inspect:
+
+- apps/market-ui/src/pages/CompanyPage.tsx
+- apps/market-ui/src/pages/SearchPage.tsx
+- apps/market-ui/src/services/
+- apps/market-ui/src/components/
+- services/gravity-api/
+- all relevant financial-data endpoints
+- SEC/document infrastructure
+- search/retrieval infrastructure
+- citation/provenance infrastructure
+- sentiment infrastructure
+- existing research/deep-research infrastructure
+- tests
+
+Do not assume the original product specification matches the current code.
+
+Produce:
+
+CURRENT_IMPLEMENTATION.md
+
+containing:
+
+1. What actually exists
+2. What APIs actually exist
+3. What data is actually available
+4. What is calculated client-side
+5. What comes from backend
+6. What comes from external providers
+7. What has provenance
+8. What lacks provenance
+9. What is deterministic
+10. What is semantic/search-derived
+11. What is missing
+12. What is unsafe to present as authoritative financial data
+
+Then implement the architecture below.
+
+============================================================
+1. CORE PRODUCT PRINCIPLE
+============================================================
+
+The Company page must stop being:
+
+ticker
+→ quote
+→ overview
+→ filings
+→ generic structured search
+→ sentiment
+
+It must become:
+
+COMPANY
+→ MARKET STATE
+→ FINANCIAL FUNDAMENTALS
+→ EXPECTATIONS
+→ EARNINGS
+→ VALUATION
+→ PEERS
+→ FILINGS / DOCUMENTS
+→ NEWS / EVENTS
+→ SENTIMENT
+→ CATALYSTS
+→ RISKS
+→ AI SYNTHESIS
+→ EVIDENCE
+
+Every important claim must be traceable to evidence.
+
+Every financial number must have:
+
+- value
+- unit
+- currency
+- period
+- period type
+- source
+- source date
+- filing/document
+- URL where available
+- reported vs estimated
+- confidence/status where applicable
+
+Never display an unqualified number when the system does not know
+what period/source it represents.
+
+============================================================
+2. NEW COMPANY INFORMATION ARCHITECTURE
+============================================================
+
+Create a modular Company Intelligence architecture.
+
+Recommended structure:
+
+components/company/
+    CompanyHeader.tsx
+    CompanyNavigation.tsx
+    CompanyBrief.tsx
+    MarketSnapshot.tsx
+    FinancialSnapshot.tsx
+    EarningsIntelligence.tsx
+    EstimatesPanel.tsx
+    ValuationPanel.tsx
+    PeerComparison.tsx
+    FilingsPanel.tsx
+    EarningsCallsPanel.tsx
+    NewsTimeline.tsx
+    SentimentPanel.tsx
+    CatalystsPanel.tsx
+    RisksPanel.tsx
+    DevilAdvocate.tsx
+    ResearchActions.tsx
+    EvidenceDrawer.tsx
+    DataFreshness.tsx
+    PartialDataState.tsx
+
+services/company/
+    companyClient.ts
+    companyTypes.ts
+    companyQueries.ts
+    companyMappers.ts
+    companyCache.ts
+
+Do not blindly create every file.
+Use the repository's existing conventions where better.
+
+============================================================
+3. COMPANY HEADER
+============================================================
+
+Build a professional research header.
+
+Example:
+
+[NVIDIA] NVDA
+NVIDIA Corporation
+Semiconductors / Technology
+
+$XXX.XX
++X.XX%
+Market status / timestamp
+
+Actions:
+
+Research
+Deep Research
+Watch
+Compare
+Open SEC Filing
+Export
+
+Show:
+
+- company name
+- ticker
+- exchange
+- sector
+- industry
+- market cap
+- current price
+- daily change
+- timestamp
+- data freshness
+- market status
+
+Never imply real-time data unless the actual source provides real-time data.
+
+============================================================
+4. AI COMPANY BRIEF
+============================================================
+
+Create a compact evidence-backed AI brief.
+
+Example structure:
+
+COMPANY BRIEF
+
+"NVDA continues to show strong data-center growth, but valuation and
+expectations create significant execution sensitivity."
+
+Then:
+
+WHY IT MATTERS
+- 2–4 important current developments
+
+BULL CASE
+- evidence-backed arguments
+
+BEAR CASE
+- evidence-backed arguments
+
+WHAT CHANGED
+- latest material changes
+
+CONFIDENCE
+- High / Medium / Low
+
+Each AI-generated statement must be expandable into its supporting evidence.
+
+DO NOT generate generic LLM prose.
+
+The brief must be grounded in retrieved company evidence.
+
+============================================================
+5. MARKET SNAPSHOT
+============================================================
+
+Create structured cards for:
+
+- Price
+- Market Cap
+- Enterprise Value
+- P/E
+- Forward P/E
+- EV/EBITDA
+- EV/Sales
+- FCF Yield
+- Dividend Yield if applicable
+- Beta
+- 52-week high
+- 52-week low
+
+Only display metrics actually supported by the backend.
+
+If unavailable:
+
+"Not available"
+
+NOT:
+
+0
+N/A fabricated value
+placeholder number
+
+Every metric should expose:
+
+source
+period
+timestamp/as-of
+
+============================================================
+6. FINANCIALS
+============================================================
+
+This is CRITICAL.
+
+Do NOT use:
+
+"key financial metrics for ${symbol}"
+
+through semantic search as the authoritative financial data layer.
+
+Create/use deterministic typed financial APIs.
+
+Financial model should support:
+
+Revenue
+Gross Profit
+Gross Margin
+Operating Income
+Operating Margin
+Net Income
+EPS
+Operating Cash Flow
+Free Cash Flow
+CapEx
+Debt
+Cash
+Shares Outstanding
+
+Periods:
+
+Quarterly
+TTM/LTM
+Annual
+3Y
+5Y where available
+
+Show:
+
+Actual
+YoY growth
+QoQ growth where meaningful
+Margin
+Historical trend
+
+Never put incompatible metrics on the same chart axis.
+
+For example:
+
+Revenue
+Net Income
+Operating Margin
+
+must NOT simply be plotted as three equivalent numeric series.
+
+Use separate charts or normalized views.
+
+============================================================
+7. EXPECTATIONS ENGINE
+============================================================
+
+This is one of the largest gaps.
+
+Build an expectations layer.
+
+For each relevant quarter/year:
+
+ACTUAL
+CONSENSUS
+GUIDANCE
+SURPRISE
+REVISION
+
+Support:
+
+Revenue
+EPS
+Operating metrics where available
+
+Example:
+
+Revenue
+Actual       $XX.XB
+Consensus    $XX.XB
+Surprise     +X.X%
+
+EPS
+Actual       $X.XX
+Consensus    $X.XX
+Surprise     +X.X%
+
+Guidance
+Company guidance
+
+Estimates:
+
+- consensus
+- analyst count
+- high
+- low
+- median if available
+- revisions
+- previous consensus
+- revision direction
+
+Never invent consensus data.
+
+If AlphaGravity does not currently have this data,
+identify the backend/data-layer requirement instead of faking it.
+
+============================================================
+8. EARNINGS INTELLIGENCE
+============================================================
+
+Build an Earnings section.
+
+Show:
+
+LATEST QUARTER
+
+Revenue
+EPS
+Gross margin
+Operating margin
+Free cash flow
+
+Actual vs consensus.
+
+Then:
+
+GUIDANCE
+
+Previous guidance
+Current guidance
+Change
+
+Then:
+
+EARNINGS CALL
+
+- transcript/document availability
+- management commentary
+- important topics
+- bullish signals
+- bearish signals
+- changes from previous call
+
+Use existing transcript/document infrastructure where available.
+
+Every AI summary must link back to source evidence.
+
+============================================================
+9. VALUATION
+============================================================
+
+Build valuation intelligence.
+
+Show where supported:
+
+Current multiple
+Historical multiple
+Peer multiple
+Premium / discount
+
+Examples:
+
+P/E
+EV/EBITDA
+EV/Sales
+FCF Yield
+
+The user should be able to answer:
+
+"Is this company expensive relative to itself?"
+
+and:
+
+"Is this company expensive relative to peers?"
+
+Do not create valuation numbers that the backend cannot substantiate.
+
+============================================================
+10. PEER INTELLIGENCE
+============================================================
+
+Build a real peer comparison system.
+
+At minimum:
+
+Company
+Ticker
+Market Cap
+Revenue Growth
+Gross Margin
+Operating Margin
+EPS Growth
+FCF Margin
+P/E
+EV/EBITDA
+
+Allow:
+
+- compare company
+- add/remove peers
+- sort
+- highlight relative strengths
+- open peer Company Intelligence
+
+If no reliable peer source currently exists,
+implement the architecture and clearly expose unavailable fields rather
+than inventing peer data.
+
+============================================================
+11. FILINGS
+============================================================
+
+Filings should become a first-class research surface.
+
+Show:
+
+10-K
+10-Q
+8-K
+DEF 14A
+Earnings-related documents
+Other relevant SEC documents
+
+Each filing row should have:
+
+Type
+Period
+Filed date
+Document date
+Accession number
+Source
+Direct SEC URL
+
+Clicking should open the actual source document where possible.
+
+Do NOT send the user back to:
+
+/search?q=...
+
+when a canonical filing URL exists.
+
+Provenance must be first-class.
+
+============================================================
+12. DOCUMENT INTELLIGENCE
+============================================================
+
+For important filings/documents:
+
+Document
+↓
+Relevant sections
+↓
+Extracted facts
+↓
+Evidence
+↓
+AI interpretation
+
+Allow the user to move from:
+
+AI claim
+
+to:
+
+exact supporting document/evidence.
+
+This is essential for AlphaSense-class trust.
+
+============================================================
+13. NEWS / EVENTS TIMELINE
+============================================================
+
+Create a chronological company timeline.
+
+Include only data sources actually supported.
+
+Examples:
+
+Earnings
+SEC filings
+Material announcements
+Major company events
+Research/document events
+Important news where available
+
+Each event:
+
+date
+event
+importance
+source
+evidence
+
+Allow filtering by:
+
+All
+Earnings
+SEC
+News
+Management
+Financial
+Corporate
+
+============================================================
+14. SENTIMENT
+============================================================
+
+The existing sentiment infrastructure appears useful.
+
+Keep it, but reposition it as one intelligence layer rather than the
+center of Company Intelligence.
+
+Show:
+
+Overall sentiment
+Confidence
+Trend
+Document count
+Positive/negative drivers
+Significant shifts
+Historical trend
+
+Every sentiment result must expose:
+
+sample size
+time period
+source coverage
+confidence
+
+Avoid presenting sentiment as objective truth.
+
+============================================================
+15. CATALYSTS
+============================================================
+
+Create:
+
+CATALYSTS
+
+Examples only when evidence supports them:
+
+Upcoming earnings
+Product launches
+Regulatory decisions
+Guidance changes
+Major contracts
+Capital allocation
+Industry events
+
+Each catalyst:
+
+Event
+Expected date if known
+Why it matters
+Evidence
+Confidence
+
+============================================================
+16. RISKS
+============================================================
+
+Create:
+
+KEY RISKS
+
+Examples:
+
+Valuation
+Margin compression
+Revenue concentration
+Customer concentration
+Regulatory exposure
+Debt
+Competitive pressure
+Guidance risk
+Execution risk
+
+Every material risk should be evidence-backed.
+
+============================================================
+17. DEVIL'S ADVOCATE
+============================================================
+
+This is a major differentiator.
+
+Add:
+
+DEVIL'S ADVOCATE
+
+Purpose:
+
+Challenge the current investment/research narrative.
+
+Example:
+
+"What's the strongest evidence that the current bullish thesis is wrong?"
+
+Return:
+
+1. Counterargument
+2. Supporting evidence
+3. Contradictory evidence
+4. What would invalidate the counterargument
+5. Relevant documents
+
+Do not generate generic bearish text.
+
+============================================================
+18. RESEARCH HANDOFF
+============================================================
+
+Company Intelligence should connect directly to:
+
+Research Grid
+Quick Answer
+Deep Research
+
+Actions:
+
+"Research this company"
+"Compare with competitors"
+"Explain latest earnings"
+"Find evidence for revenue acceleration"
+"Find risks"
+"Challenge the bull case"
+
+The company context should automatically flow into the research system.
+
+============================================================
+19. EVIDENCE UX
+============================================================
+
+Every important metric/claim should support:
+
+[Source]
+[Period]
+[As of]
+[Document]
+[Open evidence]
+
+Create a reusable EvidenceDrawer.
+
+Example:
+
+Revenue Growth
++18.2%
+
+FY2025
+
+Source:
+NVIDIA FY2025 10-K
+
+Filed:
+2025-XX-XX
+
+[Open source]
+
+Do not hide provenance in a generic footer.
+
+============================================================
+20. DATA STATES
+============================================================
+
+This is mandatory.
+
+Every section must support:
+
+loading
+ready
+partial
+stale
+empty
+error
+
+Do NOT use:
+
+Promise.allSettled(...)
+setLoading(false)
+
+and then silently render empty cards.
+
+If earnings data fails but filings succeed:
+
+Filings = READY
+Earnings = ERROR
+Financials = READY
+
+The user must understand exactly what failed.
+
+============================================================
+21. REQUEST CORRECTNESS
+============================================================
+
+Prevent stale ticker responses.
+
+Implement:
+
+AbortController
+request identity / generation ID
+
+Example:
+
+NVDA → AAPL
+
+If NVDA requests finish after AAPL,
+NVDA data must never overwrite AAPL state.
+
+============================================================
+22. API ARCHITECTURE
+============================================================
+
+Do not mix:
+
+api.ts
+
+with arbitrary:
+
+fetch(...)
+
+inside CompanyPage.
+
+Create one Company API client.
+
+All requests must use the repository's hardened transport/auth/retry/
+trace/circuit-breaker conventions.
+
+Reuse existing infrastructure rather than duplicating it.
+
+============================================================
+23. CACHING / PERFORMANCE
+============================================================
+
+Company pages should feel instant after the first visit.
+
+Use:
+
+- request deduplication
+- sensible caching
+- parallel independent requests
+- incremental section rendering
+- stale-while-revalidate where appropriate
+
+Do NOT block the entire Company page on the slowest endpoint.
+
+Header and market snapshot should render first.
+
+Then:
+
+Financials
+Earnings
+Filings
+Peers
+Sentiment
+AI intelligence
+
+progressively.
+
+============================================================
+24. VISUAL DESIGN
+============================================================
+
+Design direction:
+
+Institutional research terminal.
+
+NOT:
+
+consumer finance dashboard
+crypto dashboard
+generic SaaS dashboard
+AI chatbot page
+
+Characteristics:
+
+- dense but readable
+- strong information hierarchy
+- compact typography
+- excellent tables
+- clear period labels
+- minimal decorative UI
+- restrained colors
+- strong hover states
+- keyboard-friendly
+- responsive
+- professional dark/light support if existing application supports it
+
+Important:
+
+Information density > decoration.
+
+A user should be able to scan the company in seconds.
+
+============================================================
+25. COMPANY NAVIGATION
+============================================================
+
+Use a persistent company navigation:
+
+Overview
+Financials
+Earnings
+Estimates
+Valuation
+Peers
+Filings
+Documents
+News
+Sentiment
+Risks
+Catalysts
+
+Do not cram everything into one giant page.
+
+Support deep links:
+
+/companies/NVDA/overview
+/companies/NVDA/financials
+/companies/NVDA/earnings
+etc.
+
+If the current router architecture makes another structure preferable,
+follow existing conventions.
+
+============================================================
+26. SEARCH / RESEARCH INTEGRATION
+============================================================
+
+A company page is not an isolated dashboard.
+
+Integrate with AlphaGravity research.
+
+Examples:
+
+"Find all evidence supporting NVDA revenue acceleration"
+
+"Compare NVDA vs AMD margins"
+
+"Explain why NVDA valuation changed"
+
+"Find management commentary about Blackwell"
+
+"Challenge the current NVDA bull thesis"
+
+These should launch the appropriate research mode with company context.
+
+============================================================
+27. QUALITY GATES
+============================================================
+
+Before declaring completion:
+
+Run:
+
+backend tests
+frontend tests
+typecheck
+lint
+build
+
+Add Company Intelligence tests for:
+
+- correct ticker loading
+- ticker switching
+- stale request protection
+- API failures
+- partial failures
+- empty data
+- financial period handling
+- provenance
+- direct filing URLs
+- metric unit correctness
+- chart correctness
+- expectations calculations
+- evidence drawer
+- research handoff
+
+============================================================
+28. NO-FABRICATION RULE
+============================================================
+
+ABSOLUTE RULE:
+
+If the backend/data provider does not contain:
+
+consensus
+guidance
+peer data
+analyst ratings
+insider data
+ownership
+earnings transcripts
+valuation history
+news
+
+DO NOT fabricate it.
+
+Instead report:
+
+FEATURE:
+X
+
+STATUS:
+Backend data unavailable.
+
+REQUIRED DATA:
+...
+
+REQUIRED API:
+...
+
+IMPLEMENTATION:
+...
+
+This is much better than fake completeness.
+
+============================================================
+29. ACCEPTANCE TEST
+============================================================
+
+Use NVIDIA as one test company and another company with different
+financial characteristics.
+
+A user opening Company Intelligence must be able to answer:
+
+1. What does the company do?
+2. What is happening to the stock?
+3. How large is it?
+4. How fast is revenue growing?
+5. Are margins expanding or contracting?
+6. What happened in the latest quarter?
+7. Did it beat/miss expectations?
+8. What did management guide?
+9. How has guidance changed?
+10. Is valuation expensive?
+11. How does it compare with peers?
+12. What are the biggest catalysts?
+13. What are the biggest risks?
+14. What is the current sentiment?
+15. What changed recently?
+16. What documents support these claims?
+17. What is the strongest counterargument?
+18. Can the user immediately launch deeper research?
+
+If the system cannot answer one of these because data does not exist,
+clearly identify the missing data layer.
+
+============================================================
+30. FINAL DELIVERABLE
+============================================================
+
+Do NOT simply modify CompanyPage.tsx.
+
+Produce:
+
+1. Architecture
+2. Typed data models
+3. Company API layer
+4. Modular UI
+5. Provenance system
+6. Data-state system
+7. Financial intelligence
+8. Expectations architecture
+9. Earnings architecture
+10. Peer architecture
+11. Filings/document intelligence
+12. Sentiment integration
+13. Catalysts/risks
+14. Devil's Advocate
+15. Research handoff
+16. Tests
+17. Documentation
+
+At the end produce:
+
+ALPHASENSE_CLASS_GAP_REPORT.md
+
+with:
+
+IMPLEMENTED
+PARTIALLY IMPLEMENTED
+BLOCKED BY DATA
+BLOCKED BY BACKEND
+BLOCKED BY EXTERNAL PROVIDER
+
+and a final score:
+
+Data depth: /10
+Financial accuracy: /10
+Evidence/provenance: /10
+Research workflow: /10
+Expectations: /10
+Earnings intelligence: /10
+Peer intelligence: /10
+AI intelligence: /10
+Reliability: /10
+UX: /10
+
+Do not inflate the score.
+
+Be ruthless.
+
+The goal is not to make the page LOOK like AlphaSense.
+
+The goal is to make AlphaGravity's Company Intelligence
+**function like a serious institutional research product.**
+The most important change
+
+I would make this hierarchy the center of the product:
+
+                    COMPANY INTELLIGENCE
+                           │
+          ┌────────────────┼────────────────┐
+          │                │                │
+       MARKET          FUNDAMENTALS      EXPECTATIONS
+          │                │                │
+       Price           Revenue          Consensus
+       Volume          Margins          Actual
+       Market Cap       FCF             Guidance
+                       EPS              Surprise
+          │                │                │
+          └────────────────┼────────────────┘
+                           │
+                    EARNINGS INTELLIGENCE
+                           │
+                 ┌─────────┴─────────┐
+                 │                   │
+              FILINGS              TRANSCRIPTS
+                 │                   │
+                 └─────────┬─────────┘
+                           │
+                 ┌─────────┴─────────┐
+                 │                   │
+               PEERS             VALUATION
+                 │                   │
+                 └─────────┬─────────┘
+                           │
+              ┌────────────┼────────────┐
+              │            │            │
+           CATALYSTS      RISKS      SENTIMENT
+              │            │            │
+              └────────────┼────────────┘
+                           │
+                    AI SYNTHESIS
+                           │
+                 ┌─────────┴─────────┐
+                 │                   │
+              BULL CASE          BEAR CASE
+                 │                   │
+                 └─────────┬─────────┘
+                           │
+                    DEVIL'S ADVOCATE
+                           │
+                      EVIDENCE
+                           │
+                    SOURCE DOCUMENT
+
+That is the direction I'd take AlphaGravity.
+
+And one thing I would not compromise on: AlphaSense-level UX without AlphaSense-level provenance + structured financial data would just be a beautiful dashboard. Your existing SEC/evidence work gives AlphaGravity a potentially very strong foundation; the next step is connecting that evidence layer to a proper company data model and expectations/earnings engine, rather than putting more UI on top of /v1/search/structured.
