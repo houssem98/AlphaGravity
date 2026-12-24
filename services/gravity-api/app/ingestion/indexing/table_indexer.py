@@ -411,6 +411,13 @@ class TableIndexer:
         """Upsert FinancialRow objects into the Supabase `financials` table
         (PostgREST). No-op if Supabase isn't configured. Powers the structured
         exact-facts channel without Elasticsearch."""
+        # ponytail: disabled 2026-07-05 — HTML-table extraction stored percent-change
+        # columns as values, filing dates as periods, and no units (audit found e.g.
+        # NFLX "Revenues" = 16). The XBRL rows (scripts/backfill_xbrl_financials.py,
+        # document_id "xbrl:<ticker>") are dollar-exact and are now the only rows
+        # structured_search reads. Re-enable only after column/unit/period detection
+        # is fixed and validated against SEC companyfacts.
+        return 0
         if not rows:
             return 0
         try:

@@ -393,6 +393,12 @@ class SearchPipeline:
                     # random tickers ("R&D"→DHI, contaminating scope).
                     if _cand.lower().replace("&", "").replace(".", "") in _NOT_COMPANY:
                         continue
+                    # Title-case statement vocabulary is not a company even when
+                    # it collides with a real ticker: "Net income…" → NET
+                    # (Cloudflare, exact_ticker!) scoped the whole search wrong.
+                    # Explicit ALL-CAPS tickers (NET, COST) are unaffected.
+                    if _cand.istitle() and _cand.lower() in _COMMON_WORDS:
+                        continue
                     _ent = await _resolver.resolve(_cand)
                     if not (_ent and _ent.match_type != "unknown" and _ent.ticker):
                         continue
@@ -409,6 +415,19 @@ class SearchPipeline:
                         continue  # gemini already has it
                     _found.append({"name": _cand, "ticker": _ent.ticker,
                                    "cik": _ent.cik, "resolved_name": _ent.name})
+                # Lowercase-ticker fallback: users type "net income fy2026 nvda" —
+                # the capitalized/ALL-CAPS passes never see "nvda". Only when
+                # nothing else scoped the query, try bare lowercase tokens as
+                # EXACT tickers (fuzzy stays off: common words fuzzy-match junk).
+                if not _found and not _existing:
+                    for _tok in re.findall(r"\b([a-z]{2,5})\b", query or "")[:12]:
+                        if (_tok in _CAP_STOP or _tok in _NOT_COMPANY
+                                or _tok in _COMMON_WORDS):
+                            continue
+                        _ent = await _resolver.resolve(_tok.upper())
+                        if _ent and _ent.match_type == "exact_ticker" and _ent.ticker:
+                            _found.append({"name": _tok.upper(), "ticker": _ent.ticker,
+                                           "cik": _ent.cik, "resolved_name": _ent.name})
                 if _found:
                     # dedupe new finds by ticker, then append to whatever gemini found
                     _seen: set = set()
@@ -1809,6 +1828,25 @@ _NOT_COMPANY: frozenset[str] = frozenset({
     "qoq", "pe", "ps", "pb", "ev", "dcf", "wacc", "irr", "npv", "usd", "gdp",
     "ttm", "ytd", "ltm", "cagr", "dso", "dpo", "dio", "nda", "etf", "ai", "it",
     "usa", "us", "uk", "eu", "fy", "q1", "q2", "q3", "q4", "id",
+})
+
+
+# Common English/finance words that collide with real tickers (NET=Cloudflare,
+# COST=Costco, CASH=Pathward, ON=ON Semi, ALL=Allstate, NOW=ServiceNow…).
+# "Net income fiscal year 2026 nvda" scoped to Cloudflare and answered
+# "no documents". A Title-case or lowercase mention of these words is
+# statement vocabulary, not a company; an explicit ALL-CAPS ticker (NET,
+# COST) still resolves because these guards don't apply to isupper() tokens.
+_COMMON_WORDS: frozenset[str] = frozenset({
+    "net", "gross", "total", "operating", "income", "revenue", "revenues",
+    "sales", "cost", "costs", "cash", "margin", "margins", "profit", "profits",
+    "growth", "fiscal", "year", "years", "quarter", "annual", "share", "shares",
+    "debt", "equity", "assets", "flow", "free", "guidance", "outlook", "report",
+    "all", "key", "car", "big", "well", "open", "fast", "play", "real", "love",
+    "main", "out", "now", "path", "unit", "spot", "run", "form", "see", "nice",
+    "five", "ever", "hope", "life", "plus", "core", "peak", "even", "best",
+    "on", "so", "be", "up", "at", "by", "to", "go", "no", "do", "if", "low",
+    "high", "one", "two", "top", "new", "next", "last", "per", "peer", "peers",
 })
 
 

@@ -154,6 +154,11 @@ class StructuredSearch:
                 f"metric_name.ilike.{p}" for p in self._KEY_METRIC_PATTERNS
             ) + ")"
 
+        # Only XBRL-sourced rows (document_id "xbrl:<ticker>", unit USD, period FY*)
+        # are dollar-exact. The HTML-table populations (backfill_* + per-document
+        # UUID rows) carry percent-change columns as values, no unit, and the
+        # filing date as the period — they made answers wrong. Audit 2026-07-05.
+        flt["document_id"] = "like.xbrl:*"
         rows = await supabase_rest.sb_select("financials", flt, limit=max(top_k, 24))
         out: list[RetrievalResult] = []
         for r in rows:

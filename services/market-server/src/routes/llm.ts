@@ -345,7 +345,9 @@ async function callAnthropic(
 
 async function callGeminiAPI(apiKey: string, model: string, prompt: string): Promise<string> {
     const genAI = new GoogleGenerativeAI(apiKey);
-    const m = genAI.getGenerativeModel({ model });
+    // 20s cap per attempt — a dead key/blocked egress used to hang the SDK's
+    // fetch for minutes, stalling the client's whole fallback chain.
+    const m = genAI.getGenerativeModel({ model }, { timeout: 20_000 });
     // Gemini SDK handles retries internally, but we wrap to align error surface.
     let lastErr: unknown;
     const MAX_ATTEMPTS = 5;
@@ -355,7 +357,10 @@ async function callGeminiAPI(apiKey: string, model: string, prompt: string): Pro
             return result.response.text();
         } catch (e: any) {
             const msg = e?.message ?? '';
-            const isTransient = /429|500|502|503|RESOURCE_EXHAUSTED|UNAVAILABLE/i.test(msg);
+            // Daily-quota 429s ("...PerDay...FreeTier") won't reset within any
+            // retry window — retrying just stalls the client's fallback chain
+            // for minutes. Fail immediately so it moves to the next provider.
+            const isTransient = /429|500|502|503|RESOURCE_EXHAUSTED|UNAVAILABLE/i.test(msg) && !/PerDay/i.test(msg);
             if (!isTransient || attempt === MAX_ATTEMPTS - 1) throw e;
             // Honor Gemini's suggested retryDelay ("retryDelay":"34s") on 429,
             // else exponential backoff. Free tier is per-minute, so wait seconds.

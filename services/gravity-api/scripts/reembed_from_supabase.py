@@ -27,16 +27,19 @@ import urllib.request
 
 COLLECTION = os.getenv("QDRANT_COLLECTION", "gravity_chunks")
 DENSE_VECTOR_NAME = "dense"
-EMBED_MODEL = "gemini-embedding-001"
+# OpenAI text-embedding-3-small @1024 dims — MUST match the space of the
+# existing Qdrant points (original corpus was embedded with this model).
+# Gemini/Voyage/local are dimension-compatible but space-incompatible.
+EMBED_MODEL = "text-embedding-3-small"
 EMBED_DIMS = 1024
-EMBED_BATCH = 100          # gemini batchEmbedContents max
+EMBED_BATCH = 512          # OpenAI /v1/embeddings accepts up to 2048 inputs
 UPSERT_BATCH = 128
 
 SB_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SB_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 QD_URL = os.environ["QDRANT_URL"].rstrip("/")
 QD_KEY = os.environ["QDRANT_API_KEY"]
-G_KEY = os.environ["GOOGLE_API_KEY"]
+OAI_KEY = os.environ["OPENAI_API_KEY"]
 
 
 def _req(url: str, headers: dict, data: bytes | None = None, method: str | None = None, timeout: int = 120):
@@ -98,19 +101,19 @@ def l2(vec: list[float]) -> list[float]:
 
 
 def embed_batch(texts: list[str], retries: int = 6) -> list[list[float]]:
-    """gemini-embedding-001 batch embed, RETRIEVAL_DOCUMENT, 1024-dim, normalized."""
-    url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-           f"{EMBED_MODEL}:batchEmbedContents?key={G_KEY}")
-    body = {"requests": [{
-        "model": f"models/{EMBED_MODEL}",
-        "content": {"parts": [{"text": t[:30000]}]},
-        "taskType": "RETRIEVAL_DOCUMENT",
-        "outputDimensionality": EMBED_DIMS,
-    } for t in texts]}
+    """OpenAI text-embedding-3-small @1024 dims (natively normalized)."""
+    body = {
+        "model": EMBED_MODEL,
+        "input": [t[:8191 * 3] for t in texts],  # ~8K-token guard per input
+        "dimensions": EMBED_DIMS,
+    }
     for attempt in range(retries):
         try:
-            res = _req(url, {"Content-Type": "application/json"}, json.dumps(body).encode())
-            return [l2(e["values"]) for e in res["embeddings"]]
+            res = _req("https://api.openai.com/v1/embeddings",
+                       {"Content-Type": "application/json", "Authorization": f"Bearer {OAI_KEY}"},
+                       json.dumps(body).encode())
+            data = sorted(res["data"], key=lambda d: d["index"])
+            return [l2(d["embedding"]) for d in data]
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 503) and attempt < retries - 1:
                 wait = min(60, 2 ** attempt * 5)

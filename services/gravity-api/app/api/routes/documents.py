@@ -29,6 +29,74 @@ async def get_db():
         yield session
 
 
+# ticker → CIK map, fetched once per process (the tickers file is ~700 KB).
+_cik_map: dict[str, int] = {}
+
+
+@router.get("/documents/filing-url")
+async def filing_url(
+    ticker: str = Query(...),
+    filing_type: str = Query(default=""),
+    filing_date: str = Query(default=""),
+    auth: dict = Depends(require_auth),
+):
+    """
+    Resolve the original SEC EDGAR document URL for a filing, so the citation
+    panel can deep-link to the real filing instead of the company search page.
+    Matches on form + filing date via the EDGAR submissions API; falls back to
+    the latest filing of that form. {url: str | None}
+    """
+    import httpx
+
+    from app.ingestion.sources.sec_edgar import USER_AGENT
+
+    t = ticker.upper().strip()
+    if not t:
+        return {"url": None}
+    try:
+        async with httpx.AsyncClient(timeout=15.0, headers={"User-Agent": USER_AGENT}) as c:
+            if not _cik_map:
+                r = await c.get("https://www.sec.gov/files/company_tickers.json")
+                if r.status_code == 200:
+                    _cik_map.update({
+                        e["ticker"].upper(): e["cik_str"] for e in r.json().values()
+                    })
+            cik = _cik_map.get(t)
+            if not cik:
+                return {"url": None}
+            r = await c.get(f"https://data.sec.gov/submissions/CIK{str(cik).zfill(10)}.json")
+            if r.status_code != 200:
+                return {"url": None}
+            recent = r.json().get("filings", {}).get("recent", {})
+    except Exception as e:
+        logger.warning("filing_url_lookup_failed", ticker=t, error=str(e)[:160])
+        return {"url": None}
+
+    forms = recent.get("form", [])
+    accs = recent.get("accessionNumber", [])
+    dates = recent.get("filingDate", [])
+    docs = recent.get("primaryDocument", [])
+
+    def _url(i: int) -> str | None:
+        acc = (accs[i] if i < len(accs) else "").replace("-", "")
+        doc = docs[i] if i < len(docs) else ""
+        return f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}" if acc and doc else None
+
+    # Without a form we must not match the newest filing of ANY type (that is
+    # usually a Form 4 insider filing) — restrict to primary financial reports.
+    allowed = {filing_type} if filing_type else {"10-K", "10-Q"}
+    want_date = filing_date[:10]
+    fallback = None
+    for i, form in enumerate(forms):
+        if form not in allowed:
+            continue
+        if fallback is None:
+            fallback = i
+        if not want_date or (dates[i] if i < len(dates) else "") == want_date:
+            return {"url": _url(i)}
+    return {"url": _url(fallback) if fallback is not None else None}
+
+
 @router.get("/documents/chunk/{chunk_id}/context")
 async def chunk_context(
     chunk_id: str,
